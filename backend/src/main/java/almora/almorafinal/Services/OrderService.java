@@ -1,82 +1,89 @@
 package almora.almorafinal.Services;
 
-import almora.almorafinal.Entities.Cart;
-import almora.almorafinal.Entities.Order;
-import almora.almorafinal.Entities.OrderItem;
-import almora.almorafinal.Entities.User;
+import almora.almorafinal.DTO.OrderDTO;
+import almora.almorafinal.DTO.OrderItemDTO;
+import almora.almorafinal.Entities.*;
 import almora.almorafinal.Repository.CartRepository;
 import almora.almorafinal.Repository.OrderRepository;
-import org.springframework.beans.factory.annotation.Autowired;
+import almora.almorafinal.Repository.ProductRepository;
+import almora.almorafinal.common.exception.BadRequestException;
+import almora.almorafinal.common.exception.ResourceNotFoundException;
+import lombok.RequiredArgsConstructor;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.EnumSet;
 import java.util.List;
-import java.util.stream.Collectors;
+import java.util.Set;
 
 @Service
+@RequiredArgsConstructor
+@Transactional
 public class OrderService {
+
+    /** The only statuses an order can still be cancelled from. */
+    private static final Set<Order.Status> CANCELLABLE_FROM =
+            EnumSet.of(Order.Status.PLACED, Order.Status.PENDING, Order.Status.PAID);
 
     private final OrderRepository orderRepo;
     private final CartRepository cartRepo;
+    private final ProductRepository productRepo;
     private final EmailService emailService;
 
-
-
-    public OrderService(OrderRepository orderRepo, CartRepository cartRepo, EmailService emailService) {
-        this.orderRepo = orderRepo;
-        this.cartRepo = cartRepo;
-        this.emailService = emailService;
-    }
-
-    public Order placeOrder(User user, String paymentIntentId, String shippingAddress) {
+    @Transactional
+    @CacheEvict(value = "products", allEntries = true)
+    public OrderDTO placeOrder(User user, String paymentIntentId, String shippingAddress) {
         Cart cart = cartRepo.findByUser(user)
-                .orElseThrow(() -> new RuntimeException("Cart not found for user"));
+                .orElseThrow(() -> new ResourceNotFoundException("Cart not found for user"));
 
-        if (cart.getItems().isEmpty()) {
-            throw new RuntimeException("Cart is empty, cannot place order");
+        if (cart.getItems() == null || cart.getItems().isEmpty()) {
+            throw new BadRequestException("Cart is empty, cannot place order");
         }
 
-        // Convert CartItems to OrderItems
         List<OrderItem> orderItems = cart.getItems().stream()
-                .map(item -> OrderItem.builder()
-                        .product(item.getProduct())
-                        .quantity(item.getQuantity())
-                        .price(item.getProduct().getPrice())
-                        .subtotal(item.getSubtotal())
-                        .build())
-                .collect(Collectors.toList());
+                .map(cartItem -> {
+                    Product product = cartItem.getProduct();
+                    int qty = cartItem.getQuantity();
+                    // Atomic conditional update. 0 rows means stock is not enough; the exception
+                    // rolls back the whole order, including earlier decrements.
+                    if (product.getStock() != null) {
+                        int updated = productRepo.decrementStockIfAvailable(product.getId(), qty);
+                        if (updated == 0) {
+                            throw new BadRequestException("Insufficient stock for product: " + product.getName());
+                        }
+                    }
+                    double unitPrice = product.getPrice();
+                    double subtotal = unitPrice * qty;
+                    return OrderItem.builder()
+                            .product(product)
+                            .quantity(qty)
+                            .price(unitPrice)
+                            .subtotal(subtotal)
+                            .build();
+                })
+                .toList();
 
-        // Calculate total
         double total = orderItems.stream()
                 .mapToDouble(OrderItem::getSubtotal)
                 .sum();
 
-        // Create new Order
+        String normalizedIntentId = (paymentIntentId != null && !paymentIntentId.isBlank()) ? paymentIntentId.trim() : null;
+
         Order order = Order.builder()
                 .user(user)
-                .items(orderItems)
+                .items(new java.util.ArrayList<>(orderItems))
                 .totalAmount(total)
-                .status(paymentIntentId != null ? Order.Status.PAID : Order.Status.PENDING)
-                .shippingAddress(shippingAddress != null ? shippingAddress : "N/A")
-                .paymentIntentId(paymentIntentId)
+                .totalPrice(total)
+                .status(normalizedIntentId != null ? Order.Status.PAID : Order.Status.PENDING)
+                .shippingAddress(shippingAddress != null && !shippingAddress.isBlank() ? shippingAddress : "N/A")
+                .paymentIntentId(normalizedIntentId)
                 .createdAt(LocalDateTime.now())
                 .build();
 
-
-        double total1 = order.getItems() != null
-                ? order.getItems().stream()
-                .mapToDouble(OrderItem::getSubtotal)
-                .sum()
-                : 0.0;
-
-
-        order.setTotalPrice(total1);  // optional, if you use both
-        order.setTotalAmount(total1); // optional, for payment intent total
-        // Save Order
-
         Order savedOrder = orderRepo.save(order);
 
-        // Send confirmation email if user email exists
         if (user.getEmail() != null) {
             emailService.sendOrderConfirmation(
                     user.getEmail(),
@@ -85,30 +92,114 @@ public class OrderService {
             );
         }
 
-        // Clear the user's cart
         cart.getItems().clear();
         cart.setTotal(0.0);
         cartRepo.save(cart);
 
-        return savedOrder;
+        return toDTO(savedOrder);
     }
 
-    public List<Order> getOrderHistory(User user) {
-        return orderRepo.findByUser(user);
+    @Transactional(readOnly = true)
+    public List<OrderDTO> getOrderHistory(User user) {
+        return orderRepo.findByUser(user).stream()
+                .map(this::toDTO)
+                .toList();
     }
 
-    public Order getOrderById(Long id) {
-        return orderRepo.findById(id)
-                .orElseThrow(() -> new RuntimeException("Order not found"));
+    @Transactional(readOnly = true)
+    public OrderDTO getOrderById(Long id, String email) {
+        return toDTO(findOwnedOrder(id, email));
     }
 
-    public Order updateStatus(Long orderId, Order.Status status) {
-        Order order = getOrderById(orderId);
+    @Transactional(readOnly = true)
+    public List<OrderDTO> getAllOrders() {
+        return orderRepo.findAll().stream()
+                .map(this::toDTO)
+                .toList();
+    }
+
+    /**
+     * Admin-only status update. Task 4 adds the lifecycle transition rules and stock restore.
+     */
+    public OrderDTO updateStatusAsAdmin(Long orderId, Order.Status status) {
+        Order order = orderRepo.findById(orderId)
+                .orElseThrow(() -> new ResourceNotFoundException("Order not found with id=" + orderId));
         order.setStatus(status);
-        return orderRepo.save(order);
+        return toDTO(orderRepo.save(order));
     }
 
-    public Order saveOrder(Order order) {
-        return orderRepo.save(order);
+    /**
+     * Customer-facing status change: cancelling is the only transition this endpoint allows, and
+     * only while the order has not shipped yet. Fulfilment statuses (SHIPPED, DELIVERED) are set by
+     * operations, not by the customer who owns the order.
+     */
+    public OrderDTO updateStatus(Long orderId, Order.Status status, String email) {
+        Order order = findOwnedOrder(orderId, email);
+
+        if (status != Order.Status.CANCELLED) {
+            throw new BadRequestException("Customers can only cancel an order, not set it to " + status);
+        }
+        if (order.getStatus() == null || !CANCELLABLE_FROM.contains(order.getStatus())) {
+            throw new BadRequestException("Order " + orderId + " can no longer be cancelled (status "
+                    + order.getStatus() + ")");
+        }
+
+        order.setStatus(Order.Status.CANCELLED);
+        Order saved = orderRepo.save(order);
+        return toDTO(saved);
+    }
+
+    /**
+     * Loads an order and asserts it belongs to the caller.
+     * A mismatch is reported as "not found" so ids of other users' orders are not even confirmed
+     * to exist - this endpoint pair is unauthenticated apart from the caller-supplied email.
+     */
+    private Order findOwnedOrder(Long orderId, String email) {
+        Order order = orderRepo.findById(orderId)
+                .orElseThrow(() -> new ResourceNotFoundException("Order not found with id=" + orderId));
+
+        String owner = order.getUser() != null ? order.getUser().getEmail() : null;
+        String requester = email != null ? email.trim() : "";
+
+        if (owner == null || requester.isEmpty() || !owner.equalsIgnoreCase(requester)) {
+            throw new ResourceNotFoundException("Order not found with id=" + orderId);
+        }
+
+        return order;
+    }
+
+    private OrderDTO toDTO(Order order) {
+        List<OrderItemDTO> itemDTOs = order.getItems() != null
+                ? order.getItems().stream()
+                    .map(item -> {
+                        Product p = item.getProduct();
+                        String image = (p != null && p.getImageUrls() != null && !p.getImageUrls().isEmpty())
+                                ? p.getImageUrls().get(0)
+                                : null;
+                        return OrderItemDTO.builder()
+                                .id(item.getId())
+                                .productId(p != null ? p.getId() : null)
+                                .productName(p != null ? p.getName() : null)
+                                .productImage(image)
+                                .quantity(item.getQuantity())
+                                .price(item.getPrice())
+                                .subtotal(item.getSubtotal())
+                                .build();
+                    })
+                    .toList()
+                : List.of();
+
+        return OrderDTO.builder()
+                .id(order.getId())
+                .userId(order.getUser() != null ? order.getUser().getId() : null)
+                .userEmail(order.getUser() != null ? order.getUser().getEmail() : null)
+                .items(itemDTOs)
+                .totalAmount(order.getTotalAmount())
+                .totalPrice(order.getTotalPrice())
+                .shippingAddress(order.getShippingAddress())
+                .paymentIntentId(order.getPaymentIntentId())
+                .status(order.getStatus())
+                .createdAt(order.getCreatedAt())
+                .build();
     }
 }

@@ -33,6 +33,7 @@ public class Review {
     @Column(length = 1000)
     private String comment;
 
+    @Builder.Default
     private LocalDateTime createdAt = LocalDateTime.now();
 
 }

@@ -18,6 +18,8 @@ public class ProductFilterRequest {
     private Double minPrice ;
     private Double maxPrice ;
     private String keyword ;
+    // Same as keyword. The listing API accepts ?search= as the main name.
+    private String search ;
 
 
 }

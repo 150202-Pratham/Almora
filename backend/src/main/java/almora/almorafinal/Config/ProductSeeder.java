@@ -3,6 +3,7 @@ package almora.almorafinal.Config;
 import almora.almorafinal.Entities.Product;
 import almora.almorafinal.Repository.ProductRepository;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
@@ -10,6 +11,7 @@ import org.springframework.stereotype.Component;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
+@Slf4j
 @Component
 @Profile("dev")
 @RequiredArgsConstructor
@@ -50,7 +52,7 @@ public class ProductSeeder implements CommandLineRunner {
         long existingProducts = productRepository.count();
 
         if (existingProducts >= 500) {
-            System.out.println("Product seed skipped. Already have 500+ products.");
+            log.info("Product seed skipped. Already have 500+ products.");
             return;
         }
 
@@ -118,9 +120,6 @@ public class ProductSeeder implements CommandLineRunner {
 
         productRepository.saveAll(products);
 
-        System.out.println(
-                productsToCreate +
-                        " development products generated."
-        );
+        log.info("{} development products generated.", productsToCreate);
     }
 }

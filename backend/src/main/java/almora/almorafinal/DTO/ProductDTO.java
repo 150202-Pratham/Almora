@@ -24,7 +24,9 @@ public class ProductDTO {
     private List<String> imageUrls;
     private Boolean active;
 
-    private Double averageRating =  0.0 ;
+    @Builder.Default
+    private Double averageRating = 0.0;
+    @Builder.Default
     private Long reviewCount = 0L;
 
 

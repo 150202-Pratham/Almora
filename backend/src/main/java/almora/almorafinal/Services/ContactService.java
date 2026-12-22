@@ -2,17 +2,21 @@ package almora.almorafinal.Services;
 
 import almora.almorafinal.Entities.Contact;
 import almora.almorafinal.Repository.ContactRepository;
-import org.springframework.beans.factory.annotation.Autowired;
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
+@RequiredArgsConstructor
+@Transactional
 public class ContactService {
 
-    @Autowired
-    private ContactRepository contactRepository;
+    private final ContactRepository contactRepository;
+    private final EmailService emailService;
 
-    @Autowired
-    private EmailService emailService; // already exists in your project
+    @Value("${app.contact.email:support@almorafashion.com}")
+    private String contactRecipientEmail;
 
     public Contact saveContact(Contact contact) {
         Contact saved = contactRepository.save(contact);
@@ -27,7 +31,7 @@ public class ContactService {
                 contact.getMessage()
         );
 
-        emailService.sendEmail("prathamgarg1502@gmail.com", subject, body);
+        emailService.sendEmail(contactRecipientEmail, subject, body);
         return saved;
     }
 }

@@ -19,11 +19,19 @@ public class Contact {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @jakarta.validation.constraints.NotBlank(message = "Name is required")
     private String name;
+
+    @jakarta.validation.constraints.Email(message = "Invalid email format")
+    @jakarta.validation.constraints.NotBlank(message = "Email is required")
     private String email;
+
     private String phone;
+
+    @jakarta.validation.constraints.NotBlank(message = "Subject is required")
     private String subject;
 
+    @jakarta.validation.constraints.NotBlank(message = "Message is required")
     @Column(length = 2000)
     private String message;
 

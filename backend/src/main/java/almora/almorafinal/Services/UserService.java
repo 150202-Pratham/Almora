@@ -1,111 +1,150 @@
 package almora.almorafinal.Services;
 
+import almora.almorafinal.DTO.UserDTO;
 import almora.almorafinal.Entities.User;
 import almora.almorafinal.Entities.VerificationToken;
 import almora.almorafinal.Repository.UserRepository;
 import almora.almorafinal.Repository.VerificationTokenRepository;
-import jakarta.transaction.Transactional;
-import org.springframework.beans.factory.annotation.Autowired;
+import almora.almorafinal.common.exception.BadRequestException;
+import almora.almorafinal.common.exception.ConflictException;
+import almora.almorafinal.common.exception.ResourceNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.Optional;
+import java.util.UUID;
 
 @Service
 @Transactional
 public class UserService {
 
     private final UserRepository userRepository;
-    private final PasswordEncoder passwordEncoder ;
+    private final PasswordEncoder passwordEncoder;
     private final EmailService emailService;
-    private VerificationTokenRepository tokenRepository;
+    private final VerificationTokenRepository tokenRepository;
 
     public UserService(UserRepository userRepository,
-                       PasswordEncoder passwordEncoder , EmailService emailService , VerificationTokenRepository tokenRepository) {
+                       PasswordEncoder passwordEncoder,
+                       EmailService emailService,
+                       VerificationTokenRepository tokenRepository) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.emailService = emailService;
+        this.tokenRepository = tokenRepository;
     }
 
     public User registerUser(String name, String email, String rawPassword) {
-        if (userRepository.existsByEmail(email)) {
-            throw new IllegalArgumentException("Email already in use");
+        String normalizedEmail = email.trim();
+        if (userRepository.existsByEmail(normalizedEmail)) {
+            throw new ConflictException("Email already in use");
         }
-        System.out.println(rawPassword) ;
 
         String hashed = passwordEncoder.encode(rawPassword);
-        User user = new User(name, email, hashed);
+        User user = new User(name.trim(), normalizedEmail, hashed);
+        User savedUser = userRepository.save(user);
 
-        // Generate a simple verification token (in real systems, store in DB)
-        String token = java.util.UUID.randomUUID().toString();
+        String token = UUID.randomUUID().toString();
+        VerificationToken verificationToken = new VerificationToken(
+                token,
+                savedUser,
+                LocalDateTime.now().plusHours(24)
+        );
+        tokenRepository.save(verificationToken);
 
-        // Send verification email
-        emailService.sendVerificationEmail(email, token);
+        emailService.sendVerificationEmail(normalizedEmail, token);
 
-        return userRepository.save(user);
+        return savedUser;
     }
 
+    @Transactional(readOnly = true)
     public Optional<User> findByEmail(String email) {
-        return userRepository.findByEmail(email);
+        if (email == null || email.isBlank()) {
+            return Optional.empty();
+        }
+        return userRepository.findByEmail(email.trim());
     }
 
     public boolean checkPassword(User user, String rawPassword) {
         return passwordEncoder.matches(rawPassword, user.getPassword());
     }
 
-    public User updateUserDetails(Long userId, User updatedUser) {
-        Optional<User> existingUserOpt = userRepository.findById(userId);
+    public UserDTO updateUserDetails(Long userId, String name, String email, String phoneNumber, String rawPassword) {
+        User existingUser = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found with ID: " + userId));
 
-        if (existingUserOpt.isPresent()) {
-            User existingUser = existingUserOpt.get();
-
-            if (updatedUser.getName() != null && !updatedUser.getName().isEmpty())
-                existingUser.setName(updatedUser.getName());
-
-            if (updatedUser.getEmail() != null && !updatedUser.getEmail().isEmpty())
-                existingUser.setEmail(updatedUser.getEmail());
-
-            if (updatedUser.getPhoneNumber() != null && !updatedUser.getPhoneNumber().isEmpty())
-                existingUser.setPhoneNumber(updatedUser.getPhoneNumber());
-
-            // ✅ Secure password update
-            if (updatedUser.getPassword() != null && !updatedUser.getPassword().isEmpty()) {
-                String encodedPassword = passwordEncoder.encode(updatedUser.getPassword());
-                existingUser.setPassword(encodedPassword);
-            }
-
-            return userRepository.save(existingUser);
-        } else {
-            throw new RuntimeException("User not found with ID: " + userId);
+        if (name != null && !name.isBlank()) {
+            existingUser.setName(name.trim());
         }
+
+        if (email != null && !email.isBlank()) {
+            String trimmedEmail = email.trim();
+            if (!trimmedEmail.equalsIgnoreCase(existingUser.getEmail()) && userRepository.existsByEmail(trimmedEmail)) {
+                throw new ConflictException("Email already in use");
+            }
+            existingUser.setEmail(trimmedEmail);
+        }
+
+        if (phoneNumber != null && !phoneNumber.isBlank()) {
+            existingUser.setPhoneNumber(phoneNumber.trim());
+        }
+
+        if (rawPassword != null && !rawPassword.isBlank()) {
+            existingUser.setPassword(passwordEncoder.encode(rawPassword));
+        }
+
+        User saved = userRepository.save(existingUser);
+        return toDTO(saved);
     }
 
+    public void updatePassword(Long userId, String currentPassword, String newPassword) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found with ID: " + userId));
 
+        if (!passwordEncoder.matches(currentPassword, user.getPassword())) {
+            throw new BadRequestException("Current password is incorrect");
+        }
+        if (newPassword == null || newPassword.length() < 6) {
+            throw new BadRequestException("New password must be at least 6 characters");
+        }
 
+        user.setPassword(passwordEncoder.encode(newPassword));
+        userRepository.save(user);
+    }
 
     public boolean verifyUser(String token) {
-        Optional<VerificationToken> tokenOpt = tokenRepository.findByToken(token);
-
-        if (tokenOpt.isPresent()) {
-            VerificationToken verificationToken = tokenOpt.get();
-
-            if (verificationToken.isExpired()) {
-                tokenRepository.delete(verificationToken);
-                return false;
-            }
-
-            User user = verificationToken.getUser();
-            user.setVerified(true);
-            userRepository.save(user);
-            tokenRepository.delete(verificationToken); // one-time use
-
-            return true;
+        if (token == null || token.isBlank()) {
+            return false;
         }
 
-        return false;
+        Optional<VerificationToken> tokenOpt = tokenRepository.findByToken(token.trim());
+        if (tokenOpt.isEmpty()) {
+            return false;
+        }
+
+        VerificationToken verificationToken = tokenOpt.get();
+        if (verificationToken.isExpired()) {
+            tokenRepository.delete(verificationToken);
+            return false;
+        }
+
+        User user = verificationToken.getUser();
+        user.setVerified(true);
+        userRepository.save(user);
+        tokenRepository.delete(verificationToken);
+        return true;
     }
 
-
-
-
+    public UserDTO toDTO(User user) {
+        return UserDTO.builder()
+                .id(user.getId())
+                .name(user.getName())
+                .email(user.getEmail())
+                .phoneNumber(user.getPhoneNumber())
+                .verified(user.isVerified())
+                .role(user.getRole() != null ? user.getRole().name() : User.Role.USER.name())
+                .createdAt(user.getCreatedAt())
+                .build();
+    }
 }

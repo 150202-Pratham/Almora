@@ -89,12 +89,16 @@ public class ProductSpecification {
 
             }
 
-            if(request.getKeyword()!=null && !request.getKeyword().isBlank()){
+            // Accept both ?search= and the older ?keyword= name.
+            String search = request.getSearch() != null && !request.getSearch().isBlank()
+                    ? request.getSearch()
+                    : request.getKeyword();
+            if (search != null && !search.isBlank()) {
                 predicates.add(
                         criteriaBuilder.like(
                                 criteriaBuilder.lower(root.get("name")),
 
-                                "%" + request.getKeyword().toLowerCase() + "%"
+                                "%" + search.toLowerCase() + "%"
                         )
 
                 );

@@ -2,12 +2,10 @@ package almora.almorafinal.Controller;
 
 import almora.almorafinal.DTO.ReviewCreateRequest;
 import almora.almorafinal.DTO.ReviewDTO;
-import almora.almorafinal.Entities.Review;
-import almora.almorafinal.Repository.ReviewRepository;
 import almora.almorafinal.Services.ReviewService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -22,19 +20,14 @@ public class ReviewController {
     private final ReviewService reviewService;
 
     @PostMapping("/addReview")
-    public ResponseEntity<ReviewDTO> addReview (@RequestBody ReviewCreateRequest req)
-    {
-        ReviewDTO dto = reviewService.addReview(req) ;
-
-       return  ResponseEntity.status(HttpStatus.OK).body(dto) ;
-
+    public ResponseEntity<ReviewDTO> addReview(@Valid @RequestBody ReviewCreateRequest req) {
+        ReviewDTO dto = reviewService.addReview(req);
+        return ResponseEntity.status(HttpStatus.CREATED).body(dto);
     }
 
     @GetMapping("/product/{productId}")
-    public ResponseEntity<List<ReviewDTO>> getForProduct(@PathVariable("productId") Long productId){
-
-        return ResponseEntity.status(HttpStatus.OK).body(reviewService.getReviewsForProduct(productId)) ;
-
+    public ResponseEntity<List<ReviewDTO>> getForProduct(@PathVariable("productId") Long productId) {
+        return ResponseEntity.ok(reviewService.getReviewsForProduct(productId));
     }
 
     @GetMapping("/product/{productId}/summary")
@@ -43,6 +36,4 @@ public class ReviewController {
         Long cnt = reviewService.getReviewCount(productId);
         return ResponseEntity.ok(Map.of("averageRating", avg, "reviewCount", cnt));
     }
-
-
 }

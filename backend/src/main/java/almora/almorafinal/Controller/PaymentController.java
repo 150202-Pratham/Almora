@@ -3,45 +3,44 @@ package almora.almorafinal.Controller;
 import almora.almorafinal.Services.StripeService;
 import com.stripe.exception.StripeException;
 import com.stripe.model.PaymentIntent;
-import com.stripe.model.checkout.Session;
-import com.stripe.param.checkout.SessionCreateParams;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.List;
 import java.util.Map;
 
 @RestController
 @RequestMapping("/api/payment")
 @RequiredArgsConstructor
 public class PaymentController {
-    private final StripeService  stripeService;
+
+    private final StripeService stripeService;
+
+    public record CreateIntentRequest(
+            @NotNull(message = "Amount is required")
+            @Positive(message = "Amount must be greater than zero")
+            Double amount,
+            String currency
+    ) {}
 
     @PostMapping("/create-intent")
-    public ResponseEntity<Map<String, Object>> createPaymentIntent(@RequestBody Map<String, Object> request) {
-        try {
-            Double amount = Double.parseDouble(request.get("amount").toString());
-            Map<String, Object> response = stripeService.createPaymentIntent(amount);
-            return ResponseEntity.ok(response);
-        } catch (StripeException e) {
-            return ResponseEntity.internalServerError().body(Map.of("error", e.getMessage()));
-        }
+    public ResponseEntity<Map<String, Object>> createPaymentIntent(@Valid @RequestBody CreateIntentRequest request)
+            throws StripeException {
+        Map<String, Object> response = stripeService.createPaymentIntent(request.amount(), request.currency());
+        return ResponseEntity.ok(response);
     }
 
-    // 2️⃣ Verify Payment Status
     @GetMapping("/verify/{paymentIntentId}")
-    public ResponseEntity<?> verifyPayment(@PathVariable String paymentIntentId) {
-        try {
-            PaymentIntent intent = stripeService.verifyPayment(paymentIntentId);
-            return ResponseEntity.ok(Map.of(
-                    "id", intent.getId(),
-                    "status", intent.getStatus(),
-                    "amount", intent.getAmount() / 100.0
-            ));
-        } catch (StripeException e) {
-            return ResponseEntity.internalServerError().body(Map.of("error", e.getMessage()));
-        }
+    public ResponseEntity<Map<String, Object>> verifyPayment(@PathVariable String paymentIntentId)
+            throws StripeException {
+        PaymentIntent intent = stripeService.verifyPayment(paymentIntentId);
+        return ResponseEntity.ok(Map.of(
+                "id", intent.getId(),
+                "status", intent.getStatus(),
+                "amount", intent.getAmount() / 100.0
+        ));
     }
-
 }

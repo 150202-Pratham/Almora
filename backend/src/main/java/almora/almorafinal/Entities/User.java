@@ -20,6 +20,11 @@ import java.time.Instant;
 @AllArgsConstructor
 public class User {
 
+    public enum Role {
+        USER,
+        ADMIN
+    }
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -32,6 +37,7 @@ public class User {
     private String email;
 
     @NotBlank
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     private String password; // stored hashed
 
     private Instant createdAt = Instant.now();
@@ -46,4 +52,9 @@ public class User {
 
     @Column(nullable = false)
     private boolean verified = false;
+
+    // The SQL default lets ddl-auto=update backfill existing rows with USER.
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20, columnDefinition = "varchar(20) not null default 'USER'")
+    private Role role = Role.USER;
 }

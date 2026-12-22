@@ -1,38 +1,56 @@
 package almora.almorafinal.Services;
 
+import almora.almorafinal.common.exception.BadRequestException;
 import com.stripe.Stripe;
 import com.stripe.exception.StripeException;
 import com.stripe.model.PaymentIntent;
 import com.stripe.param.PaymentIntentCreateParams;
-import com.stripe.param.checkout.SessionCreateParams;
 import jakarta.annotation.PostConstruct;
-import org.springframework.stereotype.Service;
-import com.stripe.model.checkout.Session;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-
+import org.springframework.stereotype.Service;
 
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 
+@Slf4j
 @Service
 public class StripeService {
 
-    @Value("${stripe.secret.key}")
+    @Value("${stripe.secret.key:}")
     private String secretKey;
+
     @PostConstruct
     public void init() {
-        Stripe.apiKey = secretKey;
-        System.out.println("✅ Stripe initialized successfully with secret key");
+        if (secretKey != null && !secretKey.isBlank()) {
+            Stripe.apiKey = secretKey;
+            log.info("Stripe initialized successfully");
+        } else {
+            log.warn("Stripe secret key is not configured");
+        }
     }
-    public Map<String, Object> createPaymentIntent(Double amount) throws StripeException {
-        Stripe.apiKey = secretKey;
 
-        long amountInPaise = Math.round(amount * 100); // convert ₹ to paise
+    private void ensureConfigured() {
+        if (secretKey == null || secretKey.isBlank()) {
+            throw new BadRequestException("Stripe payment service is not configured");
+        }
+        Stripe.apiKey = secretKey;
+    }
+
+    public Map<String, Object> createPaymentIntent(Double amount, String currency) throws StripeException {
+        if (amount == null || amount <= 0) {
+            throw new BadRequestException("Payment amount must be greater than zero");
+        }
+        ensureConfigured();
+
+        String normalizedCurrency = (currency != null && !currency.isBlank())
+                ? currency.trim().toLowerCase()
+                : "inr";
+        long amountInSmallestUnit = Math.round(amount * 100);
 
         PaymentIntentCreateParams params = PaymentIntentCreateParams.builder()
-                .setAmount(amountInPaise)
-                .setCurrency("inr")
+                .setAmount(amountInSmallestUnit)
+                .setCurrency(normalizedCurrency)
                 .setAutomaticPaymentMethods(
                         PaymentIntentCreateParams.AutomaticPaymentMethods.builder()
                                 .setEnabled(true)
@@ -48,8 +66,10 @@ public class StripeService {
     }
 
     public PaymentIntent verifyPayment(String paymentIntentId) throws StripeException {
-        Stripe.apiKey = secretKey;
-        return PaymentIntent.retrieve(paymentIntentId);
+        if (paymentIntentId == null || paymentIntentId.isBlank()) {
+            throw new BadRequestException("PaymentIntent ID is required");
+        }
+        ensureConfigured();
+        return PaymentIntent.retrieve(paymentIntentId.trim());
     }
-
 }

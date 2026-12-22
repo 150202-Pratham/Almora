@@ -9,108 +9,84 @@ import almora.almorafinal.Entities.User;
 import almora.almorafinal.Repository.ProductRepository;
 import almora.almorafinal.Repository.ReviewRepository;
 import almora.almorafinal.Repository.UserRepository;
-import org.springframework.transaction.annotation.Transactional;
+import almora.almorafinal.common.exception.ResourceNotFoundException;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
-import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
+@Transactional
 public class ReviewService {
 
     private final ReviewRepository reviewRepository;
-    private final ProductRepository productRepository ;
-    private final UserRepository userRepository ;
+    private final ProductRepository productRepository;
+    private final UserRepository userRepository;
 
-
-    public ReviewDTO addReview(ReviewCreateRequest req){
+    public ReviewDTO addReview(ReviewCreateRequest req) {
         Product product = productRepository.findById(req.getProductId())
-                .orElseThrow(()->
-                    new RuntimeException("Product Not found")
-                );
+                .orElseThrow(() -> new ResourceNotFoundException("Product not found with id=" + req.getProductId()));
         User user = userRepository.findById(req.getUserId())
-                .orElseThrow(()->
-                        new RuntimeException("User Not Found")) ;
+                .orElseThrow(() -> new ResourceNotFoundException("User not found with id=" + req.getUserId()));
 
         Review review = Review.builder()
                 .product(product)
                 .user(user)
                 .rating(req.getRating())
                 .comment(req.getComment())
+                .createdAt(LocalDateTime.now())
                 .build();
 
         Review saved = reviewRepository.save(review);
-
-        return toDTO(saved) ;
-
-
+        return toDTO(saved);
     }
-//    Adding the Bulk Query Method review Service
-    public List<ReviewSummaryDTO> getReviewSummaries(List<Long> productIds){
-        if(productIds==null || productIds.isEmpty() ){
-            return List.of() ;
 
+    @Transactional(readOnly = true)
+    public List<ReviewSummaryDTO> getReviewSummaries(List<Long> productIds) {
+        if (productIds == null || productIds.isEmpty()) {
+            return List.of();
         }
-
-        return reviewRepository.getReviewSummaries(productIds) ;
-    }
-    public List<ReviewDTO> getReviewsDTO(Long productId){
-        Product product = productRepository.findById(productId)
-                .orElseThrow(() -> new RuntimeException("Product not found"));
-        return reviewRepository.findByProduct(product)
-                .stream()
-                .map(r -> ReviewDTO.builder()
-                        .id(r.getId())
-                        .userId(r.getUser().getId())
-                        .userName(r.getUser().getName())
-                        .rating(r.getRating())
-                        .comment(r.getComment())
-                        .build())
-                .collect(Collectors.toList());
-
+        return reviewRepository.getReviewSummaries(productIds);
     }
 
     @Transactional(readOnly = true)
     public List<ReviewDTO> getReviewsForProduct(Long productId) {
         Product product = productRepository.findById(productId)
-                .orElseThrow(() -> new IllegalArgumentException("Product not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Product not found with id=" + productId));
         return reviewRepository.findByProductOrderByCreatedAtDesc(product)
-                .stream().map(this::toDTO).collect(Collectors.toList());
+                .stream()
+                .map(this::toDTO)
+                .collect(Collectors.toList());
     }
 
     @Transactional(readOnly = true)
     public Double getAverageRating(Long productId) {
         Product product = productRepository.findById(productId)
-                .orElseThrow(() -> new IllegalArgumentException("Product not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Product not found with id=" + productId));
         Double avg = reviewRepository.findAverageRatingByProduct(product);
         return avg == null ? 0.0 : avg;
     }
+
     @Transactional(readOnly = true)
     public Long getReviewCount(Long productId) {
         Product product = productRepository.findById(productId)
-                .orElseThrow(() -> new IllegalArgumentException("Product not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Product not found with id=" + productId));
         Long cnt = reviewRepository.countByProduct(product);
         return cnt == null ? 0L : cnt;
     }
-
 
     private ReviewDTO toDTO(Review r) {
         return ReviewDTO.builder()
                 .id(r.getId())
                 .userId(r.getUser().getId())
-                .userName(r.getUser().getName()) // adjust getter if different
+                .userName(r.getUser().getName())
                 .rating(r.getRating())
                 .comment(r.getComment())
                 .createdAt(r.getCreatedAt())
                 .build();
     }
-
-
-
-
-
 }
