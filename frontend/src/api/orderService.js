@@ -59,26 +59,33 @@ const orderService = {
     }
   },
 
-  // Get order by ID
+  // Get order by ID - the API verifies the order belongs to this email
   getOrderById: async (orderId) => {
     try {
-      const response = await axiosInstance.get(`/orders/get/${orderId}`);
+      const email = authService.getUserEmail();
+      if (!email) throw new Error('User not logged in');
+
+      const response = await axiosInstance.get(`/orders/get/${orderId}`, {
+        params: { email }
+      });
       return response.data;
     } catch (error) {
       throw error.response?.data || { message: 'Failed to fetch order details' };
     }
   },
 
-  // Update order status - requires orderId and status enum
+  // Update order status - the API only lets a customer cancel their own order
   updateOrderStatus: async (orderId, status) => {
+    if (status !== 'CANCELLED') {
+      throw new Error('Customers can only cancel an order');
+    }
+
     try {
-      // Status must be one of: PENDING, PAID, CANCELLED, SHIPPED, DELIVERED
-      if (!['PENDING', 'PAID', 'CANCELLED', 'SHIPPED', 'DELIVERED'].includes(status)) {
-        throw new Error('Invalid order status');
-      }
-      
+      const email = authService.getUserEmail();
+      if (!email) throw new Error('User not logged in');
+
       const response = await axiosInstance.put(`/orders/${orderId}/status`, null, {
-        params: { status }
+        params: { status, email }
       });
       return response.data;
     } catch (error) {

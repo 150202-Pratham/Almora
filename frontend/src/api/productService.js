@@ -1,280 +1,187 @@
 import axiosInstance from './axios';
 
+/**
+ * Product API.
+ *
+ * Backend contract (source of truth):
+ *   GET /api/products?category&subCategory&brand&color&minPrice&maxPrice&keyword&page&size&sort
+ *   -> { content, page, size, totalElements, totalPages, first, last }
+ *
+ * Notes on the query contract:
+ * - category must be MEN or WOMEN; omitting it returns both.
+ * - keyword is a case-insensitive "contains" match on the product name only.
+ * - brand / color are exact matches, so pass the stored value.
+ * - sort accepts a persisted entity field + direction, e.g. "price,desc".
+ *   averageRating IS persisted, so "averageRating,desc" is valid (trending).
+ */
+const SORTABLE_FIELDS = [
+  'id',
+  'name',
+  'price',
+  'stock',
+  'brand',
+  'color',
+  'category',
+  'subCategory',
+  'averageRating',
+];
+
+export const EMPTY_PAGE = {
+  content: [],
+  page: 0,
+  size: 0,
+  totalElements: 0,
+  totalPages: 0,
+  first: true,
+  last: true,
+};
+
+const toApiError = (error, fallbackMessage) => {
+  const data = error?.response?.data;
+  if (data && typeof data === 'object') {
+    return { ...data, message: data.message || data.error || fallbackMessage };
+  }
+  return { message: error?.message || fallbackMessage, status: error?.response?.status };
+};
+
+const normalizeSort = (sort) => {
+  if (!sort) return '';
+  const [rawField, rawDirection] = String(sort).split(',').map((part) => part.trim());
+  if (!SORTABLE_FIELDS.includes(rawField)) return '';
+  const direction = rawDirection?.toLowerCase() === 'desc' ? 'desc' : 'asc';
+  return `${rawField},${direction}`;
+};
+
+const toNumber = (value) => {
+  if (value === undefined || value === null || value === '') return undefined;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
+};
+
+/**
+ * Builds the exact query object the backend's ProductFilterRequest expects,
+ * dropping empty values so blank filters are not applied.
+ */
+export const buildProductQuery = (filters = {}) => {
+  const query = {};
+
+  const category = filters.category ? String(filters.category).toUpperCase() : '';
+  if (category === 'MEN' || category === 'WOMEN') query.category = category;
+
+  if (filters.subCategory) query.subCategory = String(filters.subCategory).trim();
+  if (filters.brand) query.brand = String(filters.brand).trim();
+  if (filters.color) query.color = String(filters.color).trim();
+  if (filters.keyword) query.keyword = String(filters.keyword).trim();
+
+  const minPrice = toNumber(filters.minPrice);
+  const maxPrice = toNumber(filters.maxPrice);
+  if (minPrice !== undefined) query.minPrice = minPrice;
+  if (maxPrice !== undefined) query.maxPrice = maxPrice;
+
+  const page = toNumber(filters.page);
+  if (page !== undefined && page >= 0) query.page = Math.floor(page);
+
+  const size = toNumber(filters.size);
+  if (size !== undefined && size > 0) query.size = Math.floor(size);
+
+  const sort = normalizeSort(filters.sort);
+  if (sort) query.sort = sort;
+
+  return query;
+};
+
+/** Guarantees the paged envelope even if the API ever answers with a bare array. */
+export const normalizeProductPage = (data) => {
+  if (Array.isArray(data)) {
+    return {
+      ...EMPTY_PAGE,
+      content: data,
+      size: data.length,
+      totalElements: data.length,
+      totalPages: data.length > 0 ? 1 : 0,
+      first: true,
+      last: true,
+    };
+  }
+
+  if (!data || typeof data !== 'object') return { ...EMPTY_PAGE };
+
+  const content = Array.isArray(data.content) ? data.content : [];
+  const page = Number.isFinite(data.page) ? data.page : 0;
+  return {
+    content,
+    page,
+    size: Number.isFinite(data.size) ? data.size : content.length,
+    totalElements: Number.isFinite(data.totalElements) ? data.totalElements : content.length,
+    totalPages: Number.isFinite(data.totalPages) ? data.totalPages : content.length > 0 ? 1 : 0,
+    first: typeof data.first === 'boolean' ? data.first : page === 0,
+    last: typeof data.last === 'boolean' ? data.last : true,
+  };
+};
+
 const productService = {
-  // Get products by category (MEN or WOMEN) - now uses /api/products?category={category}
-  getProductsByCategory: async function(category) {
+  /**
+   * Canonical listing call. Returns the paged envelope:
+   * { content, page, size, totalElements, totalPages, first, last }.
+   */
+  getProducts: async (filters = {}) => {
     try {
-      const normalizedCategory = category.toUpperCase();
-      console.log('Fetching products for category:', normalizedCategory);
-      
-      if (!['MEN', 'WOMEN'].includes(normalizedCategory)) {
-        console.error('Invalid category:', normalizedCategory);
-        return [];
-      }
-      
-      // Use /api/products with category query param per new API spec
       const response = await axiosInstance.get('/products', {
-        params: { category: normalizedCategory }
+        params: buildProductQuery(filters),
       });
-      
-      console.log('Raw response data:', response.data);
-      
-      let data = response.data;
-      
-      // If data is still a string after axios processing, try manual parsing
-      if (typeof data === 'string') {
-        console.warn('Response is still a string, attempting manual parse');
-        try {
-          data = JSON.parse(data);
-        } catch (parseError) {
-          console.error('Could not parse string response:', parseError);
-          return [];
-        }
-      }
-      
-      // Extract only the essential product fields (ProductDTO doesn't include reviews)
-      if (Array.isArray(data)) {
-        const cleanedProducts = data.map(product => ({
-          id: product.id,
-          name: product.name,
-          category: product.category,
-          subCategory: product.subCategory,
-          brand: product.brand,
-          sizes: product.sizes,
-          color: product.color,
-          price: product.price,
-          stock: product.stock,
-          description: product.description,
-          imageUrls: product.imageUrls,
-          active: product.active,
-          averageRating: product.averageRating,
-          reviewCount: product.reviewCount,
-        }));
-        
-        console.log('Products received and cleaned:', cleanedProducts);
-        return cleanedProducts;
-      }
-      
-      return [];
+      return normalizeProductPage(response.data);
     } catch (error) {
-      console.error('Error fetching products by category:', error);
-      return [];
+      throw toApiError(error, 'Failed to load products');
     }
   },
 
-  // Get featured products (combines both categories and filters)
-  getFeaturedProducts: async function() {
-    try {
-      console.log('Fetching featured products...');
-      const menProducts = await this.getProductsByCategory('MEN');
-      console.log('MEN products:', menProducts.length);
-      
-      const womenProducts = await this.getProductsByCategory('WOMEN');
-      console.log('WOMEN products:', womenProducts.length);
-      
-      const allProducts = [...(menProducts || []), ...(womenProducts || [])];
-      console.log('Total featured products:', allProducts.length);
-      
-      // Map products to include carousel-friendly fields
-      const featuredProducts = allProducts.slice(0, 12).map(product => ({
-        id: product.id,
-        name: product.name,
-        description: product.description || 'Premium artisan product',
-        imageUrls: product.imageUrls || [],
-        category: product.category || 'Featured',
-        rating: product.averageRating || 0,
-        reviewCount: product.reviewCount || 0,
-        stock: product.stock || 0,
-        price: product.price || 0,
-        discount: product.discount || null,
-      }));
-      
-      console.log('Mapped featured products:', featuredProducts);
-      return featuredProducts;
-    } catch (error) {
-      console.error('Error fetching featured products:', error);
-      return [];
-    }
-  },
-
-  // Get all products by category (optional, defaults to no filter)
-  getAllProducts: async (category = null) => {
-    try {
-      let response;
-      
-      if (category) {
-        const normalizedCategory = category.toUpperCase();
-        
-        if (!['MEN', 'WOMEN'].includes(normalizedCategory)) {
-          console.error('Invalid category:', normalizedCategory);
-          return [];
-        }
-        
-        // API requires category as query param: /api/products?category=MEN
-        response = await axiosInstance.get('/products', {
-          params: { category: normalizedCategory }
-        });
-      } else {
-        // When no category specified, we can't call /api/products without category param
-        // This should be handled by calling getProductsByCategory for each category
-        console.warn('getAllProducts called without category - this endpoint requires a category');
-        return [];
-      }
-      
-      let data = response.data;
-      
-      if (typeof data === 'string') {
-        data = JSON.parse(data);
-      }
-      
-      // Extract only essential product fields (ProductDTO doesn't include reviews)
-      if (Array.isArray(data)) {
-        return data.map(product => ({
-          id: product.id,
-          name: product.name,
-          category: product.category,
-          subCategory: product.subCategory,
-          brand: product.brand,
-          sizes: product.sizes,
-          color: product.color,
-          price: product.price,
-          stock: product.stock,
-          description: product.description,
-          imageUrls: product.imageUrls,
-          active: product.active,
-          averageRating: product.averageRating,
-          reviewCount: product.reviewCount,
-        }));
-      }
-      
-      return [];
-    } catch (error) {
-      console.error('Error fetching products:', error);
-      return [];
-    }
-  },
-
-  // Get product by ID
   getProductById: async (id) => {
     try {
       const response = await axiosInstance.get(`/products/${id}`);
       return response.data;
     } catch (error) {
-      throw error.response?.data || { message: 'Failed to fetch product details' };
+      throw toApiError(error, 'Failed to load product details');
     }
   },
 
-  // Search products by keyword
-  searchProducts: async (keyword) => {
-    try {
-      const response = await axiosInstance.get('/products/search', {
-        params: { keyword }
-      });
-      
-      let data = response.data;
-      
-      if (typeof data === 'string') {
-        data = JSON.parse(data);
-      }
-      
-      // Extract only essential product fields (ProductDTO format)
-      if (Array.isArray(data)) {
-        return data.map(product => ({
-          id: product.id,
-          name: product.name,
-          category: product.category,
-          subCategory: product.subCategory,
-          brand: product.brand,
-          sizes: product.sizes,
-          color: product.color,
-          price: product.price,
-          stock: product.stock,
-          description: product.description,
-          imageUrls: product.imageUrls,
-          active: product.active,
-          averageRating: product.averageRating,
-          reviewCount: product.reviewCount,
-        }));
-      }
-      
-      return [];
-    } catch (error) {
-      console.error('Error searching products:', error);
-      return [];
-    }
+  /** Array helpers kept for existing callers; all use GET /products. */
+  searchProducts: async (keyword, filters = {}) => {
+    const page = await productService.getProducts({
+      ...filters,
+      keyword,
+      page: filters.page ?? 0,
+      size: filters.size ?? 24,
+    });
+    return page.content;
   },
 
-  // Get products by category and subcategory
-  getProductsByCategoryAndSubCategory: async (category, subCategory) => {
-    try {
-      const normalizedCategory = category.toUpperCase();
-      
-      if (!['MEN', 'WOMEN'].includes(normalizedCategory)) {
-        throw new Error('Invalid category');
-      }
-      
-      // Use /api/products/category/{category}/subcategory/{subCategory}
-      const response = await axiosInstance.get(
-        `/products/category/${normalizedCategory}/subcategory/${subCategory}`
-      );
-      
-      let data = response.data;
-      
-      if (typeof data === 'string') {
-        data = JSON.parse(data);
-      }
-      
-      if (Array.isArray(data)) {
-        return data.map(product => ({
-          id: product.id,
-          name: product.name,
-          category: product.category,
-          subCategory: product.subCategory,
-          brand: product.brand,
-          sizes: product.sizes,
-          color: product.color,
-          price: product.price,
-          stock: product.stock,
-          description: product.description,
-          imageUrls: product.imageUrls,
-          active: product.active,
-          averageRating: product.averageRating,
-          reviewCount: product.reviewCount,
-        }));
-      }
-      
-      return [];
-    } catch (error) {
-      console.error('Error fetching products by category and subcategory:', error);
-      return [];
-    }
+  getProductsByCategory: async (category, filters = {}) => {
+    const page = await productService.getProducts({ ...filters, category });
+    return page.content;
   },
 
-  // Get all categories (returns static list based on backend enum)
-  getCategories: async () => {
-    // Backend only supports MEN and WOMEN categories
-    return ['MEN', 'WOMEN'];
+  getProductsByCategoryAndSubCategory: async (category, subCategory, filters = {}) => {
+    const page = await productService.getProducts({ ...filters, category, subCategory });
+    return page.content;
   },
 
-  // Add new product (admin function)
-  addProduct: async (productData) => {
-    try {
-      const response = await axiosInstance.post('/products', productData);
-      return response.data;
-    } catch (error) {
-      throw error.response?.data || { message: 'Failed to add product' };
-    }
+  getAllProducts: async (filters = {}) => {
+    const page = await productService.getProducts(filters);
+    return page.content;
   },
 
-  // Delete product (admin function)
-  deleteProduct: async (id) => {
-    try {
-      const response = await axiosInstance.delete(`/products/${id}`);
-      return response.data;
-    } catch (error) {
-      throw error.response?.data || { message: 'Failed to delete product' };
-    }
+  /** Trending / featured: highest rated across both categories. */
+  getFeaturedProducts: async ({ size = 12 } = {}) => {
+    const page = await productService.getProducts({
+      page: 0,
+      size,
+      sort: 'averageRating,desc',
+    });
+    return page.content;
   },
+
+  /** Backend only supports MEN and WOMEN. */
+  getCategories: async () => ['MEN', 'WOMEN'],
 };
 
 export default productService;
