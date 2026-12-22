@@ -1,30 +1,28 @@
-const Loader = ({ size = 'md', fullScreen = false }) => {
-  const sizeClasses = {
-    sm: 'w-4 h-4 border-2',
-    md: 'w-8 h-8 border-3',
-    lg: 'w-12 h-12 border-4',
-    xl: 'w-16 h-16 border-4',
-  };
+const SIZES = {
+  sm: 'h-4 w-4 border-2',
+  md: 'h-6 w-6 border-2',
+  lg: 'h-9 w-9 border-[3px]',
+  xl: 'h-12 w-12 border-4',
+};
 
-  const loader = (
-    <div
-      className={`${sizeClasses[size]} border-primary border-t-transparent rounded-full animate-spin`}
-    ></div>
+const Loader = ({ size = 'md', fullScreen = false }) => {
+  const spinner = (
+    <span
+      role="status"
+      aria-label="Loading"
+      className={`${SIZES[size] || SIZES.md} inline-block animate-spin rounded-full border-accent border-t-transparent`}
+    />
   );
 
   if (fullScreen) {
     return (
-      <div className="fixed inset-0 bg-white bg-opacity-80 flex items-center justify-center z-50">
-        {loader}
+      <div className="fixed inset-0 z-50 grid place-items-center bg-canvas/80 backdrop-blur-sm">
+        {spinner}
       </div>
     );
   }
 
-  return (
-    <div className="flex items-center justify-center p-4">
-      {loader}
-    </div>
-  );
+  return <div className="flex items-center justify-center p-4">{spinner}</div>;
 };
 
 export default Loader;
