@@ -1,109 +1,126 @@
-import React, { useState, useCallback } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { FiStar } from 'react-icons/fi';
 import { reviewService } from '../api/reviewService';
 import ReviewForm from './ReviewForm';
 import ReviewList from './ReviewList';
-import { AiFillStar } from 'react-icons/ai';
+import { Skeleton } from './ui';
+
+const Stars = ({ value, size = 'h-4 w-4' }) => (
+  <span className="inline-flex items-center gap-0.5" aria-hidden="true">
+    {Array.from({ length: 5 }).map((_, index) => (
+      <FiStar
+        key={index}
+        className={`${size} ${index < Math.round(value) ? 'fill-accent text-accent' : 'fill-none text-line'}`}
+      />
+    ))}
+  </span>
+);
 
 const ReviewSection = ({ productId }) => {
   const [reviews, setReviews] = useState([]);
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
   const fetchReviews = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+
     try {
-      setLoading(true);
       const [reviewsData, summaryData] = await Promise.all([
         reviewService.getProductReviews(productId),
         reviewService.getReviewSummary(productId),
       ]);
-      setReviews(reviewsData);
-      setSummary(summaryData);
-    } catch (error) {
-      console.error('Error fetching reviews:', error);
+      setReviews(Array.isArray(reviewsData) ? reviewsData : []);
+      setSummary(summaryData || null);
+    } catch (err) {
+      setError(err?.message || 'Reviews could not be loaded.');
     } finally {
       setLoading(false);
     }
   }, [productId]);
 
-  React.useEffect(() => {
+  useEffect(() => {
     fetchReviews();
   }, [fetchReviews]);
 
-  const handleReviewAdded = () => {
-    fetchReviews();
-  };
-
   if (loading) {
     return (
-      <div className="text-center py-8">
-        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-primary mx-auto"></div>
+      <div>
+        <Skeleton className="h-5 w-40" />
+        <Skeleton className="mt-5 h-24 w-full rounded-2xl" />
+        <Skeleton className="mt-4 h-16 w-full rounded-2xl" />
       </div>
     );
   }
 
-  return (
-    <div className="bg-white p-6 rounded-lg shadow">
-      <h2 className="text-2xl font-semibold mb-6">Customer Reviews</h2>
+  const average = Number(summary?.averageRating) || 0;
+  const totalReviews = Number(summary?.totalReviews) || 0;
 
-      {/* Review Summary */}
-      {summary && (
-        <div className="flex items-center mb-6 bg-gray-50 p-4 rounded-lg">
-          <div className="text-center mr-8">
-            <div className="text-3xl font-bold text-gray-900">
-              {summary.averageRating?.toFixed(1) || '0.0'}
+  return (
+    <div>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-accent">Reviews</p>
+          <h2 className="mt-2 text-2xl font-semibold tracking-tight text-ink">What people say</h2>
+        </div>
+        {totalReviews > 0 && (
+          <div className="flex items-center gap-2">
+            <Stars value={average} />
+            <span className="text-[12px] text-muted">
+              {average.toFixed(1)} · {totalReviews} {totalReviews === 1 ? 'review' : 'reviews'}
+            </span>
+          </div>
+        )}
+      </div>
+
+      {totalReviews > 0 && summary?.ratingDistribution && (
+        <div className="mt-6 grid gap-6 rounded-2xl border border-line bg-surface p-6 sm:grid-cols-[auto_1fr] sm:gap-10">
+          <div className="text-center sm:text-left">
+            <p className="text-4xl font-semibold tabular-nums text-ink">{average.toFixed(1)}</p>
+            <div className="mt-1 flex justify-center sm:justify-start">
+              <Stars value={average} />
             </div>
-            <div className="flex items-center justify-center mt-1">
-              {[...Array(5)].map((_, index) => (
-                <AiFillStar
-                  key={index}
-                  className={`w-5 h-5 ${
-                    index < Math.round(summary.averageRating || 0)
-                      ? 'text-yellow-400'
-                      : 'text-gray-300'
-                  }`}
-                />
-              ))}
-            </div>
-            <div className="text-sm text-gray-500 mt-1">
-              {summary.totalReviews} {summary.totalReviews === 1 ? 'review' : 'reviews'}
-            </div>
+            <p className="mt-1 text-[11px] text-muted">
+              {totalReviews} {totalReviews === 1 ? 'review' : 'reviews'}
+            </p>
           </div>
 
-          {/* Rating Distribution */}
-          <div className="flex-grow">
-            {[5, 4, 3, 2, 1].map((star) => (
-              <div key={star} className="flex items-center mb-1">
-                <div className="text-sm text-gray-600 w-12">{star} stars</div>
-                <div className="flex-grow mx-2">
-                  <div className="h-2 bg-gray-200 rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-yellow-400"
-                      style={{
-                        width: `${
-                          ((summary.ratingDistribution?.[star] || 0) /
-                            (summary.totalReviews || 1)) *
-                          100
-                        }%`,
-                      }}
-                    ></div>
-                  </div>
+          <div className="space-y-1.5">
+            {[5, 4, 3, 2, 1].map((star) => {
+              const count = summary.ratingDistribution?.[star] || 0;
+              const percent = Math.round((count / Math.max(totalReviews, 1)) * 100);
+
+              return (
+                <div key={star} className="flex items-center gap-3 text-[11px] text-muted">
+                  <span className="w-3 tabular-nums">{star}</span>
+                  <FiStar aria-hidden="true" className="h-3 w-3 fill-accent text-accent" />
+                  <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-ink/[0.08]">
+                    <span className="block h-full rounded-full bg-accent" style={{ width: `${percent}%` }} />
+                  </span>
+                  <span className="w-6 text-right tabular-nums">{count}</span>
                 </div>
-                <div className="text-sm text-gray-500 w-12">
-                  {summary.ratingDistribution?.[star] || 0}
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
 
-      {/* Review Form */}
-      <ReviewForm productId={productId} onReviewAdded={handleReviewAdded} />
+      <div className="mt-8 grid gap-10 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <div>
+          <h3 className="text-sm font-semibold text-ink">Recent reviews</h3>
+          <div className="mt-4">
+            {error ? (
+              <p className="rounded-xl border border-line p-4 text-[13px] text-muted">{error}</p>
+            ) : (
+              <ReviewList reviews={reviews} />
+            )}
+          </div>
+        </div>
 
-      {/* Review List */}
-      <div className="mt-8">
-        <h3 className="text-xl font-semibold mb-4">Reviews</h3>
-        <ReviewList reviews={reviews} />
+        <div className="rounded-2xl border border-line bg-surface p-5">
+          <ReviewForm productId={productId} onReviewAdded={fetchReviews} />
+        </div>
       </div>
     </div>
   );

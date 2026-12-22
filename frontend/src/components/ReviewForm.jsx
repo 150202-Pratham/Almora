@@ -1,116 +1,112 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { FiStar } from 'react-icons/fi';
+import { toast } from 'react-hot-toast';
 import { useAuth } from '../hooks/useAuth';
 import { reviewService } from '../api/reviewService';
-import { AiFillStar, AiOutlineStar } from 'react-icons/ai';
-import { toast } from 'react-hot-toast';
+import { Button } from './ui';
 
 const ReviewForm = ({ productId, onReviewAdded }) => {
   const { user } = useAuth();
   const [rating, setRating] = useState(0);
-  const [comment, setComment] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
   const [hoverRating, setHoverRating] = useState(0);
+  const [comment, setComment] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (!user) {
-      toast.error('Please login to add a review');
-      return;
-    }
+  if (!user) {
+    return (
+      <div>
+        <h3 className="text-sm font-semibold text-ink">Write a review</h3>
+        <p className="mt-2 text-[13px] leading-relaxed text-muted">
+          Sign in to leave a rating and tell other customers how the piece fits.
+        </p>
+        <Button to="/login" variant="outline" size="sm" className="mt-4 w-full">
+          Sign in to review
+        </Button>
+      </div>
+    );
+  }
+
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+
     if (rating === 0) {
-      toast.error('Please select a rating');
+      toast.error('Choose a rating first');
       return;
     }
 
+    setSubmitting(true);
     try {
-      setIsSubmitting(true);
-      const reviewData = {
-        productId: productId,
+      await reviewService.addReview({
+        productId,
         userId: user.id,
-        rating: rating,
-        comment: comment.trim()
-      };
-
-      await reviewService.addReview(reviewData);
-      toast.success('Review added successfully!');
+        rating,
+        comment: comment.trim(),
+      });
+      toast.success('Thanks — your review is live');
       setRating(0);
       setComment('');
-      if (onReviewAdded) {
-        onReviewAdded();
-      }
+      onReviewAdded?.();
     } catch (error) {
-      toast.error('Failed to add review. Please try again.');
-      console.error('Error adding review:', error);
+      toast.error(error?.message || 'Could not submit the review');
     } finally {
-      setIsSubmitting(false);
+      setSubmitting(false);
     }
   };
 
+  const shown = hoverRating || rating;
+
   return (
-    <div className="bg-white rounded-lg shadow p-6 mb-6">
-      <h3 className="text-lg font-semibold mb-4">Write a Review</h3>
-      <form onSubmit={handleSubmit}>
-        {/* Rating Stars */}
-        <div className="mb-4">
-          <label className="block text-sm font-medium text-gray-700 mb-2">
-            Rating
-          </label>
-          <div className="flex gap-1">
-            {[1, 2, 3, 4, 5].map((star) => (
-              <button
-                key={star}
-                type="button"
-                className="text-2xl focus:outline-none transition-colors"
-                onMouseEnter={() => setHoverRating(star)}
-                onMouseLeave={() => setHoverRating(0)}
-                onClick={() => setRating(star)}
-              >
-                {star <= (hoverRating || rating) ? (
-                  <AiFillStar className="text-yellow-400" />
-                ) : (
-                  <AiOutlineStar className="text-gray-400" />
-                )}
-              </button>
-            ))}
-          </div>
-        </div>
+    <form onSubmit={handleSubmit}>
+      <h3 className="text-sm font-semibold text-ink">Write a review</h3>
 
-        {/* Comment */}
-        <div className="mb-4">
-          <label
-            htmlFor="comment"
-            className="block text-sm font-medium text-gray-700 mb-2"
-          >
-            Your Review
-          </label>
-          <textarea
-            id="comment"
-            rows="4"
-            className="block w-full border rounded-md shadow-sm p-2 text-gray-900 focus:ring-primary focus:border-primary"
-            value={comment}
-            onChange={(e) => setComment(e.target.value)}
-            placeholder="Share your thoughts about the product..."
-          />
+      <fieldset className="mt-3">
+        <legend className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">Rating</legend>
+        <div className="mt-2 flex items-center gap-1">
+          {[1, 2, 3, 4, 5].map((star) => (
+            <button
+              key={star}
+              type="button"
+              onClick={() => setRating(star)}
+              onMouseEnter={() => setHoverRating(star)}
+              onMouseLeave={() => setHoverRating(0)}
+              aria-label={`${star} star${star === 1 ? '' : 's'}`}
+              aria-pressed={rating === star}
+              className="grid h-9 w-9 place-items-center rounded-lg transition hover:bg-ink/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+            >
+              <FiStar
+                aria-hidden="true"
+                className={`h-5 w-5 ${star <= shown ? 'fill-accent text-accent' : 'fill-none text-line'}`}
+              />
+            </button>
+          ))}
         </div>
+      </fieldset>
 
-        {/* Submit Button */}
-        <button
-          type="submit"
-          disabled={isSubmitting || !user}
-          className={`w-full py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-primary hover:bg-primary-dark focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary ${
-            (isSubmitting || !user) && 'opacity-50 cursor-not-allowed'
-          }`}
-        >
-          {isSubmitting ? 'Submitting...' : 'Submit Review'}
-        </button>
-        
-        {!user && (
-          <p className="mt-2 text-sm text-gray-500 text-center">
-            Please log in to write a review
-          </p>
-        )}
-      </form>
-    </div>
+      <label htmlFor="review-comment" className="mt-4 block text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">
+        Your review
+      </label>
+      <textarea
+        id="review-comment"
+        rows={4}
+        value={comment}
+        onChange={(event) => setComment(event.target.value)}
+        placeholder="How does it fit? How does the fabric feel?"
+        className="mt-2 w-full resize-none rounded-xl border border-line bg-canvas p-3 text-sm text-ink outline-none transition placeholder:text-muted/70 focus:border-accent focus:ring-4 focus:ring-accent/15"
+      />
+
+      <Button type="submit" className="mt-4 w-full" loading={submitting}>
+        Submit review
+      </Button>
+
+      <p className="mt-3 text-[11px] text-muted">
+        Posting as {user.name || user.email}. See our{' '}
+        <Link to="/contact-us" className="underline decoration-line underline-offset-2 hover:text-ink">
+          contact page
+        </Link>{' '}
+        for help with an order.
+      </p>
+    </form>
   );
 };
 

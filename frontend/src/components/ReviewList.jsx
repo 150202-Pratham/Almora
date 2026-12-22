@@ -1,44 +1,43 @@
-import React from 'react';
-import { AiFillStar } from 'react-icons/ai';
+import { FiStar } from 'react-icons/fi';
 import { format } from 'date-fns';
 
 const ReviewList = ({ reviews }) => {
-  if (!reviews || reviews.length === 0) {
+  if (!Array.isArray(reviews) || reviews.length === 0) {
     return (
-      <div className="text-center py-6 text-gray-500">
-        No reviews yet. Be the first to review this product!
-      </div>
+      <p className="rounded-xl border border-dashed border-line p-6 text-center text-[13px] text-muted">
+        No reviews yet — be the first to write one.
+      </p>
     );
   }
 
   return (
-    <div className="space-y-6">
+    <ul className="divide-y divide-line">
       {reviews.map((review) => (
-        <div key={review.id} className="border-b pb-6 last:border-b-0">
-          <div className="flex items-center justify-between mb-2">
+        <li key={review.id} className="py-5 first:pt-0">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h4 className="font-medium text-gray-900">{review.userName}</h4>
-              <div className="flex items-center mt-1">
-                {[...Array(5)].map((_, index) => (
-                  <AiFillStar
+              <p className="text-[13px] font-semibold text-ink">{review.userName || 'Almora customer'}</p>
+              <span className="mt-1 inline-flex items-center gap-0.5" aria-label={`${review.rating} out of 5`}>
+                {Array.from({ length: 5 }).map((_, index) => (
+                  <FiStar
                     key={index}
-                    className={`w-4 h-4 ${
-                      index < review.rating
-                        ? 'text-yellow-400'
-                        : 'text-gray-300'
-                    }`}
+                    aria-hidden="true"
+                    className={`h-3 w-3 ${index < review.rating ? 'fill-accent text-accent' : 'fill-none text-line'}`}
                   />
                 ))}
-              </div>
+              </span>
             </div>
-            <span className="text-sm text-gray-500">
-              {format(new Date(review.createdAt), 'MMM d, yyyy')}
-            </span>
+            <time className="text-[11px] text-muted" dateTime={review.createdAt}>
+              {review.createdAt ? format(new Date(review.createdAt), 'd MMM yyyy') : ''}
+            </time>
           </div>
-          <p className="text-gray-700 mt-2">{review.comment}</p>
-        </div>
+
+          {review.comment && (
+            <p className="mt-2 text-[13px] leading-relaxed text-muted">{review.comment}</p>
+          )}
+        </li>
       ))}
-    </div>
+    </ul>
   );
 };
 

@@ -1,272 +1,385 @@
-import { useEffect, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import {
+  FiArrowLeft,
+  FiCheck,
+  FiChevronRight,
+  FiMinus,
+  FiPlus,
+  FiRefreshCw,
+  FiShield,
+  FiStar,
+  FiTruck,
+} from 'react-icons/fi';
 import productService from '../api/productService';
 import { useCart } from '../hooks/useCart';
 import { useAuth } from '../hooks/useAuth';
-import Loader from '../components/Loader';
 import ReviewSection from '../components/ReviewSection';
+import { Button, Skeleton } from '../components/ui';
+import { cn } from '../lib/cn';
+
+const formatPrice = (value) => `₹${Number(value || 0).toLocaleString('en-IN')}`;
+
+const Stars = ({ value }) => (
+  <span className="inline-flex items-center gap-0.5" aria-hidden="true">
+    {Array.from({ length: 5 }).map((_, index) => (
+      <FiStar
+        key={index}
+        className={cn('h-3.5 w-3.5', index < Math.round(value) ? 'fill-accent text-accent' : 'fill-none text-line')}
+      />
+    ))}
+  </span>
+);
+
+const ImagePlaceholder = () => (
+  <div className="flex h-full w-full items-center justify-center bg-ink/[0.03] ring-1 ring-inset ring-line/70">
+    <span className="text-[10px] font-semibold uppercase tracking-brand text-muted/70">Almora</span>
+  </div>
+);
 
 const ProductDetails = ({ showToast }) => {
   const { id } = useParams();
   const navigate = useNavigate();
   const { addToCart } = useCart();
   const { isAuthenticated } = useAuth();
+
   const [product, setProduct] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
+  const [activeImage, setActiveImage] = useState(0);
+  const [failedImages, setFailedImages] = useState({});
   const [quantity, setQuantity] = useState(1);
   const [selectedSize, setSelectedSize] = useState('');
+  const [sizeError, setSizeError] = useState(false);
   const [addingToCart, setAddingToCart] = useState(false);
 
-  useEffect(() => {
-    fetchProduct();
-  }, [id]);
+  const loadProduct = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
 
-  const fetchProduct = async () => {
     try {
-      setLoading(true);
       const data = await productService.getProductById(id);
       setProduct(data);
-    } catch (error) {
-      console.error('Failed to fetch product:', error);
-      showToast && showToast('Failed to load product details', 'error');
-      navigate('/products');
+      setActiveImage(0);
+      setSelectedSize('');
+      setQuantity(1);
+      setSizeError(false);
+      setFailedImages({});
+    } catch (err) {
+      setLoadError(err?.message || 'This piece could not be loaded.');
+      setProduct(null);
     } finally {
       setLoading(false);
     }
-  };
+  }, [id]);
 
-  const handleAddToCart = async () => {
+  useEffect(() => {
+    loadProduct();
+  }, [loadProduct]);
+
+  const images = product?.imageUrls || [];
+  const rating = Number(product?.averageRating) || 0;
+  const reviewCount = Number(product?.reviewCount) || 0;
+  const stock = Number(product?.stock) || 0;
+  const soldOut = stock <= 0;
+  const hasSizes = Array.isArray(product?.sizes) && product.sizes.length > 0;
+
+  const handleAddToCart = async ({ redirectToCart = false } = {}) => {
     if (!isAuthenticated) {
-      showToast && showToast('Please login to add items to cart', 'warning');
-      navigate('/login');
+      showToast && showToast('Sign in to add pieces to your cart', 'warning');
+      navigate(`/login?redirect=${encodeURIComponent(`/products/${id}`)}`);
       return;
     }
 
-    if (!product?.id) {
-      showToast && showToast('Invalid product', 'error');
-      return;
-    }
+    if (!product?.id) return;
 
-    if (product.sizes && product.sizes.length > 0 && !selectedSize) {
+    if (hasSizes && !selectedSize) {
+      setSizeError(true);
       showToast && showToast('Please select a size', 'warning');
       return;
     }
 
     setAddingToCart(true);
     try {
-      console.log('Adding product to cart:', { id: product.id, quantity, size: selectedSize }); // Debug log
       const result = await addToCart(product.id, quantity, selectedSize);
       if (result.success) {
-        showToast && showToast('Added to cart successfully!', 'success');
+        showToast && showToast('Added to your cart', 'success');
+        if (redirectToCart) navigate('/cart');
       } else {
-        showToast && showToast(result.error || 'Failed to add to cart', 'error');
+        showToast && showToast(result.error || 'Could not add this piece to your cart', 'error');
       }
-    } catch (error) {
-      console.error('Add to cart error:', error);
-      showToast && showToast(error.message || 'Failed to add to cart', 'error');
+    } catch (err) {
+      showToast && showToast(err.message || 'Could not add this piece to your cart', 'error');
     } finally {
       setAddingToCart(false);
     }
   };
 
-  const handleBuyNow = async () => {
-    if (!isAuthenticated) {
-      showToast && showToast('Please login to continue', 'warning');
-      navigate('/login');
-      return;
-    }
-
-    await handleAddToCart();
-    navigate('/cart');
-  };
-
   if (loading) {
-    return <Loader fullScreen />;
-  }
-
-  if (!product) {
     return (
-      <div className="container mx-auto px-4 py-12 text-center">
-        <p className="text-xl text-gray-600">Product not found</p>
+      <div className="shell py-10 lg:py-14">
+        <div className="grid gap-10 lg:grid-cols-2">
+          <Skeleton className="aspect-editorial w-full rounded-3xl" />
+          <div>
+            <Skeleton className="h-3 w-24" />
+            <Skeleton className="mt-4 h-8 w-3/4" />
+            <Skeleton className="mt-4 h-4 w-32" />
+            <Skeleton className="mt-8 h-12 w-full rounded-xl" />
+            <Skeleton className="mt-6 h-24 w-full rounded-xl" />
+          </div>
+        </div>
       </div>
     );
   }
 
+  if (loadError || !product) {
+    return (
+      <div className="shell py-20 text-center">
+        <p className="text-lg font-semibold text-ink">This piece isn’t available right now.</p>
+        <p className="mx-auto mt-2 max-w-sm text-sm text-muted">{loadError}</p>
+        <div className="mt-6 flex flex-wrap justify-center gap-3">
+          <Button onClick={loadProduct} variant="outline">
+            <FiRefreshCw aria-hidden="true" /> Try again
+          </Button>
+          <Button to="/products">Back to the collection</Button>
+        </div>
+      </div>
+    );
+  }
+
+  const currentImage = images[activeImage];
+  const imageFailed = failedImages[activeImage];
+
   return (
-    <div className="container mx-auto px-4 py-8">
-      <div className="bg-white rounded-lg shadow-lg overflow-hidden">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-8 p-8">
-          {/* Product Images */}
-          <div>
-            <img
-              src={product.imageUrls?.[0] || 'https://via.placeholder.com/600x600?text=Product'}
-              alt={product.name}
-              className="w-full rounded-lg"
-            />
-            {/* Thumbnail images */}
-            {product.imageUrls && product.imageUrls.length > 1 && (
-              <div className="grid grid-cols-4 gap-2 mt-4">
-                {product.imageUrls.map((url, index) => (
-                  <img
-                    key={index}
-                    src={url}
-                    alt={`${product.name} view ${index + 1}`}
-                    className="w-full h-20 object-cover rounded cursor-pointer hover:opacity-75"
-                  />
-                ))}
-              </div>
+    <div className="shell py-8 lg:py-12">
+      <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1.5 text-[12px] text-muted">
+        <Link to="/products" className="transition-colors hover:text-ink">
+          Collection
+        </Link>
+        <FiChevronRight aria-hidden="true" className="h-3 w-3" />
+        {product.category && (
+          <>
+            <Link
+              to={`/products?category=${product.category}`}
+              className="transition-colors hover:text-ink"
+            >
+              {product.category === 'WOMEN' ? 'Women' : 'Men'}
+            </Link>
+            <FiChevronRight aria-hidden="true" className="h-3 w-3" />
+          </>
+        )}
+        <span className="truncate text-ink">{product.name}</span>
+      </nav>
+
+      <div className="mt-6 grid gap-10 lg:grid-cols-2 lg:gap-14">
+        <div>
+          <div className="aspect-editorial overflow-hidden rounded-3xl bg-surface-alt">
+            {currentImage && !imageFailed ? (
+              <img
+                src={currentImage}
+                alt={product.name}
+                onError={() => setFailedImages((state) => ({ ...state, [activeImage]: true }))}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <ImagePlaceholder />
             )}
           </div>
 
-          {/* Product Info */}
-          <div>
-            <h1 className="text-3xl font-bold mb-4">{product.name}</h1>
+          {images.length > 1 && (
+            <div className="mt-3 grid grid-cols-4 gap-3">
+              {images.map((url, index) => (
+                <button
+                  key={`${url}-${index}`}
+                  type="button"
+                  onClick={() => setActiveImage(index)}
+                  aria-label={`View image ${index + 1}`}
+                  aria-current={index === activeImage}
+                  className={cn(
+                    'aspect-square overflow-hidden rounded-xl border-2 bg-surface-alt transition',
+                    index === activeImage ? 'border-ink' : 'border-transparent hover:border-line'
+                  )}
+                >
+                  {failedImages[index] ? (
+                    <span className="block h-full w-full bg-surface-alt" />
+                  ) : (
+                    <img
+                      src={url}
+                      alt=""
+                      loading="lazy"
+                      onError={() => setFailedImages((state) => ({ ...state, [index]: true }))}
+                      className="h-full w-full object-cover"
+                    />
+                  )}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
 
-            {/* Rating */}
-            <div className="flex items-center gap-3 mb-4">
-              <div className="flex text-yellow-400 text-xl">
-                {[...Array(5)].map((_, i) => (
-                  <span key={i}>
-                    {i < Math.floor(product.rating || 0) ? '★' : '☆'}
+        <div className="lg:pt-2">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-accent">
+            {product.brand || product.subCategory || 'Almora'}
+          </p>
+          <h1 className="mt-2 text-3xl font-semibold leading-tight tracking-tight text-ink sm:text-4xl">
+            {product.name}
+          </h1>
+
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <Stars value={rating} />
+            <span className="text-[12px] text-muted">
+              {rating > 0 ? rating.toFixed(1) : 'Not rated yet'}
+              {reviewCount > 0 && ` · ${reviewCount} review${reviewCount === 1 ? '' : 's'}`}
+            </span>
+          </div>
+
+          <div className="mt-6 flex items-baseline gap-3">
+            <p className="text-2xl font-semibold text-ink">{formatPrice(product.price)}</p>
+            <p className="text-[12px] text-muted">Inclusive of all taxes</p>
+          </div>
+
+          <p
+            className={cn(
+              'mt-3 text-[12px] font-semibold',
+              soldOut ? 'text-muted' : 'text-accent'
+            )}
+          >
+            {soldOut ? 'Currently sold out' : `${stock} in stock`}
+          </p>
+
+          {hasSizes && (
+            <div className="mt-7">
+              <div className="flex items-baseline justify-between gap-3">
+                <h2 className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted">Size</h2>
+                {sizeError && !selectedSize && (
+                  <span role="alert" className="text-[11px] font-medium text-danger">
+                    Select a size to continue
                   </span>
+                )}
+              </div>
+
+              <div className="mt-3 flex flex-wrap gap-2">
+                {product.sizes.map((size) => (
+                  <button
+                    key={size}
+                    type="button"
+                    onClick={() => {
+                      setSelectedSize(size);
+                      setSizeError(false);
+                    }}
+                    aria-pressed={selectedSize === size}
+                    className={cn(
+                      'h-11 min-w-[48px] rounded-xl border px-4 text-[13px] font-semibold transition',
+                      selectedSize === size
+                        ? 'border-ink bg-ink text-canvas'
+                        : 'border-line text-ink hover:border-ink/40'
+                    )}
+                  >
+                    {size}
+                  </button>
                 ))}
               </div>
-              <span className="text-gray-600">
-                {product.rating?.toFixed(1)} ({product.reviewCount || 0} reviews)
-              </span>
             </div>
+          )}
 
-            {/* Price */}
-            <div className="mb-6">
-              <div className="flex items-baseline gap-3">
-                <span className="text-4xl font-bold text-gray-900">
-                  ₹{product.price?.toLocaleString()}
-                </span>
-                {product.originalPrice && (
-                  <>
-                    <span className="text-xl text-gray-500 line-through">
-                      ₹{product.originalPrice.toLocaleString()}
-                    </span>
-                    <span className="text-xl text-green-600 font-semibold">
-                      {Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)}% off
-                    </span>
-                  </>
-                )}
-              </div>
-              <p className="text-sm text-gray-600 mt-2">Inclusive of all taxes</p>
-            </div>
-
-            {/* Stock Status */}
-            <div className="mb-6">
-              {product.stock > 0 ? (
-                <span className="text-green-600 font-semibold">
-                  ✓ In Stock ({product.stock} available)
-                </span>
-              ) : (
-                <span className="text-red-600 font-semibold">✗ Out of Stock</span>
-              )}
-            </div>
-
-            {/* Sizes */}
-            {product.sizes && product.sizes.length > 0 && (
-              <div className="mb-6">
-                <h3 className="font-semibold mb-2">Select Size</h3>
-                <div className="flex flex-wrap gap-2">
-                  {product.sizes.map((size) => (
-                    <button
-                      key={size}
-                      onClick={() => setSelectedSize(size)}
-                      className={`px-4 py-2 border rounded-lg transition-colors ${
-                        selectedSize === size
-                          ? 'border-primary bg-primary text-white'
-                          : 'border-gray-300 hover:border-primary hover:text-primary'
-                      }`}
-                    >
-                      {size}
-                    </button>
-                  ))}
-                </div>
-                {!selectedSize && (
-                  <p className="text-red-500 text-sm mt-2">Please select a size</p>
-                )}
-              </div>
-            )}
-
-            {/* Description */}
-            <div className="mb-6">
-              <h3 className="font-semibold text-lg mb-2">About this product</h3>
-              <p className="text-gray-700">{product.description}</p>
-            </div>
-
-            {/* Quantity Selector */}
-            <div className="mb-6">
-              <label className="block font-semibold mb-2">Quantity:</label>
-              <div className="flex items-center gap-3">
-                <button
-                  onClick={() => setQuantity(Math.max(1, quantity - 1))}
-                  disabled={quantity <= 1}
-                  className="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  -
-                </button>
-                <span className="px-6 py-2 border border-gray-300 rounded-lg">
-                  {quantity}
-                </span>
-                <button
-                  onClick={() => setQuantity(Math.min(product.stock, quantity + 1))}
-                  disabled={quantity >= product.stock}
-                  className="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  +
-                </button>
-              </div>
-              {product.stock > 0 && (
-                <p className="text-sm text-gray-600 mt-1">
-                  Maximum {product.stock} units available
-                </p>
-              )}
-            </div>
-
-            {/* Action Buttons */}
-            <div className="flex gap-4 mb-6">
+          <div className="mt-7">
+            <h2 className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted">Quantity</h2>
+            <div className="mt-3 inline-flex items-center rounded-xl border border-line">
               <button
-                onClick={handleAddToCart}
-                disabled={product.stock <= 0 || addingToCart}
-                className="flex-1 btn-primary disabled:opacity-50 disabled:cursor-not-allowed"
+                type="button"
+                onClick={() => setQuantity((value) => Math.max(1, value - 1))}
+                disabled={quantity <= 1}
+                aria-label="Decrease quantity"
+                className="grid h-11 w-11 place-items-center text-ink transition hover:bg-ink/[0.05] disabled:opacity-35"
               >
-                {addingToCart ? 'Adding...' : product.stock <= 0 ? 'Out of Stock' : 'Add to Cart'}
+                <FiMinus aria-hidden="true" className="h-4 w-4" />
               </button>
+              <span className="w-10 text-center text-sm font-semibold tabular-nums text-ink">{quantity}</span>
               <button
-                onClick={handleBuyNow}
-                disabled={product.stock <= 0}
-                className="flex-1 btn-secondary disabled:opacity-50 disabled:cursor-not-allowed"
+                type="button"
+                onClick={() => setQuantity((value) => Math.min(Math.max(stock, 1), value + 1))}
+                disabled={quantity >= stock}
+                aria-label="Increase quantity"
+                className="grid h-11 w-11 place-items-center text-ink transition hover:bg-ink/[0.05] disabled:opacity-35"
               >
-                Buy Now
+                <FiPlus aria-hidden="true" className="h-4 w-4" />
               </button>
             </div>
-
-            {/* Product Features */}
-            {product.features && (
-              <div className="border-t pt-6">
-                <h3 className="font-semibold text-lg mb-3">Key Features</h3>
-                <ul className="space-y-2">
-                  {product.features.map((feature, index) => (
-                    <li key={index} className="flex items-start gap-2">
-                      <span className="text-primary">✓</span>
-                      <span className="text-gray-700">{feature}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
           </div>
+
+          <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+            <Button
+              size="lg"
+              className="flex-1"
+              onClick={() => handleAddToCart()}
+              disabled={soldOut}
+              loading={addingToCart}
+            >
+              {soldOut ? 'Sold out' : 'Add to cart'}
+            </Button>
+            <Button
+              size="lg"
+              variant="secondary"
+              className="flex-1"
+              onClick={() => handleAddToCart({ redirectToCart: true })}
+              disabled={soldOut}
+            >
+              Buy now
+            </Button>
+          </div>
+
+          <ul className="mt-8 grid gap-3 border-t border-line pt-6 text-[13px] text-muted sm:grid-cols-2">
+            <li className="flex items-center gap-2">
+              <FiTruck aria-hidden="true" className="h-4 w-4 text-accent" /> Free shipping over ₹999
+            </li>
+            <li className="flex items-center gap-2">
+              <FiShield aria-hidden="true" className="h-4 w-4 text-accent" /> Secure checkout
+            </li>
+            <li className="flex items-center gap-2">
+              <FiCheck aria-hidden="true" className="h-4 w-4 text-accent" /> Small-batch production
+            </li>
+            <li className="flex items-center gap-2">
+              <FiRefreshCw aria-hidden="true" className="h-4 w-4 text-accent" /> Tracking in your account
+            </li>
+          </ul>
+
+          {product.description && (
+            <details className="group mt-6 border-t border-line pt-5">
+              <summary className="flex cursor-pointer list-none items-center justify-between text-[13px] font-semibold text-ink">
+                About this piece
+                <FiPlus aria-hidden="true" className="h-4 w-4 transition-transform group-open:rotate-45" />
+              </summary>
+              <p className="mt-3 text-[13px] leading-relaxed text-muted">{product.description}</p>
+              <dl className="mt-4 grid gap-2 text-[12px]">
+                {[
+                  ['Colour', product.color],
+                  ['Category', product.category === 'WOMEN' ? 'Women' : product.category === 'MEN' ? 'Men' : ''],
+                  ['Type', product.subCategory],
+                  ['Brand', product.brand],
+                ]
+                  .filter(([, value]) => value)
+                  .map(([label, value]) => (
+                    <div key={label} className="flex justify-between gap-4 border-b border-line/70 pb-2">
+                      <dt className="text-muted">{label}</dt>
+                      <dd className="text-ink">{value}</dd>
+                    </div>
+                  ))}
+              </dl>
+            </details>
+          )}
+
+          <Link
+            to="/products"
+            className="mt-8 inline-flex items-center gap-1.5 text-[13px] font-semibold text-ink transition-colors hover:text-accent"
+          >
+            <FiArrowLeft aria-hidden="true" className="h-4 w-4" /> Back to the collection
+          </Link>
         </div>
       </div>
 
-      {/* Customer Reviews Section */}
-      <div className="mt-8">
+      <section className="mt-16 border-t border-line pt-12">
         <ReviewSection productId={product.id} />
-      </div>
+      </section>
     </div>
   );
 };
