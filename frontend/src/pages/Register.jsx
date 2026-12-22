@@ -1,43 +1,43 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { FiArrowRight, FiCheck } from 'react-icons/fi';
 import { useAuth } from '../hooks/useAuth';
+import { Button, Input } from '../components/ui';
+import menImage from '../assets/home/men.jpg';
 
 const Register = ({ showToast }) => {
   const [formData, setFormData] = useState({
     name: '',
     email: '',
+    phone: '',
     password: '',
     confirmPassword: '',
-    phone: '',
   });
+  const [fieldErrors, setFieldErrors] = useState({});
   const [loading, setLoading] = useState(false);
+
   const { register } = useAuth();
   const navigate = useNavigate();
 
-  const handleChange = (e) => {
-    setFormData({
-      ...formData,
-      [e.target.name]: e.target.value,
-    });
+  const handleChange = (event) => {
+    const { name, value } = event.target;
+    setFormData((state) => ({ ...state, [name]: value }));
+    if (fieldErrors[name]) setFieldErrors((state) => ({ ...state, [name]: '' }));
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const handleSubmit = async (event) => {
+    event.preventDefault();
 
-    if (!formData.name || !formData.email || !formData.password || !formData.confirmPassword) {
-      showToast('Please fill in all required fields', 'warning');
-      return;
-    }
+    const errors = {};
+    if (!formData.name.trim()) errors.name = 'Enter your name';
+    if (!formData.email.trim()) errors.email = 'Enter your email address';
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) errors.email = 'That email looks incomplete';
+    if (!formData.password) errors.password = 'Choose a password';
+    else if (formData.password.length < 6) errors.password = 'Use at least 6 characters';
+    if (formData.password !== formData.confirmPassword) errors.confirmPassword = 'Passwords do not match';
 
-    if (formData.password !== formData.confirmPassword) {
-      showToast('Passwords do not match', 'error');
-      return;
-    }
-
-    if (formData.password.length < 6) {
-      showToast('Password must be at least 6 characters', 'warning');
-      return;
-    }
+    setFieldErrors(errors);
+    if (Object.keys(errors).length > 0) return;
 
     setLoading(true);
     const result = await register({
@@ -49,118 +49,116 @@ const Register = ({ showToast }) => {
     setLoading(false);
 
     if (result.success) {
-      showToast('Registration successful! Please check your email to verify your account.', 'success');
+      showToast && showToast('Account created — check your email to verify it', 'success');
       navigate('/email-confirmation');
     } else {
-      showToast(result.error, 'error');
+      showToast && showToast(result.error || 'Could not create the account', 'error');
     }
   };
 
   return (
-    <div className="container mx-auto px-4 py-12">
-      <div className="max-w-md mx-auto bg-white p-8 rounded-lg shadow-lg">
-        <h1 className="text-3xl font-bold text-center mb-8">Create Account</h1>
+    <div className="shell py-10 lg:py-16">
+      <div className="grid overflow-hidden rounded-3xl border border-line bg-surface lg:grid-cols-2">
+        <div className="px-6 py-10 sm:px-12 lg:py-16">
+          <div className="mx-auto w-full max-w-sm">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.24em] text-accent">Join Almora</p>
+            <h1 className="mt-2 text-2xl font-semibold tracking-tight text-ink sm:text-3xl">Create an account</h1>
+            <p className="mt-2 text-sm text-muted">
+              Save your cart, follow orders and keep your delivery details in one place.
+            </p>
 
-        <form onSubmit={handleSubmit} className="space-y-5">
-          <div>
-            <label htmlFor="name" className="block text-sm font-medium text-gray-700 mb-2">
-              Full Name *
-            </label>
-            <input
-              type="text"
-              id="name"
-              name="name"
-              value={formData.name}
-              onChange={handleChange}
-              className="input-field"
-              placeholder="John Doe"
-              required
-            />
+            <form onSubmit={handleSubmit} className="mt-8 space-y-5" noValidate>
+              <Input
+                label="Full name"
+                name="name"
+                autoComplete="name"
+                placeholder="Your name"
+                value={formData.name}
+                onChange={handleChange}
+                error={fieldErrors.name}
+              />
+
+              <Input
+                label="Email"
+                name="email"
+                type="email"
+                autoComplete="email"
+                placeholder="you@example.com"
+                value={formData.email}
+                onChange={handleChange}
+                error={fieldErrors.email}
+              />
+
+              <Input
+                label="Phone (optional)"
+                name="phone"
+                type="tel"
+                autoComplete="tel"
+                placeholder="+91 00000 00000"
+                value={formData.phone}
+                onChange={handleChange}
+              />
+
+              <Input
+                label="Password"
+                name="password"
+                type="password"
+                autoComplete="new-password"
+                placeholder="At least 6 characters"
+                value={formData.password}
+                onChange={handleChange}
+                error={fieldErrors.password}
+              />
+
+              <Input
+                label="Confirm password"
+                name="confirmPassword"
+                type="password"
+                autoComplete="new-password"
+                placeholder="Repeat your password"
+                value={formData.confirmPassword}
+                onChange={handleChange}
+                error={fieldErrors.confirmPassword}
+              />
+
+              <Button type="submit" size="lg" className="w-full" loading={loading}>
+                Create account <FiArrowRight aria-hidden="true" />
+              </Button>
+            </form>
+
+            <p className="mt-6 text-center text-[13px] text-muted">
+              Already have an account?{' '}
+              <Link to="/login" className="font-semibold text-ink underline decoration-line underline-offset-4 hover:text-accent">
+                Sign in
+              </Link>
+            </p>
+
+            <p className="mt-6 text-[11px] leading-relaxed text-muted">
+              By creating an account you agree to our terms of service and privacy policy.
+            </p>
           </div>
-
-          <div>
-            <label htmlFor="email" className="block text-sm font-medium text-gray-700 mb-2">
-              Email Address *
-            </label>
-            <input
-              type="email"
-              id="email"
-              name="email"
-              value={formData.email}
-              onChange={handleChange}
-              className="input-field"
-              placeholder="your@email.com"
-              required
-            />
-          </div>
-
-          <div>
-            <label htmlFor="phone" className="block text-sm font-medium text-gray-700 mb-2">
-              Phone Number
-            </label>
-            <input
-              type="tel"
-              id="phone"
-              name="phone"
-              value={formData.phone}
-              onChange={handleChange}
-              className="input-field"
-              placeholder="+91 1234567890"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="password" className="block text-sm font-medium text-gray-700 mb-2">
-              Password *
-            </label>
-            <input
-              type="password"
-              id="password"
-              name="password"
-              value={formData.password}
-              onChange={handleChange}
-              className="input-field"
-              placeholder="••••••••"
-              required
-            />
-          </div>
-
-          <div>
-            <label htmlFor="confirmPassword" className="block text-sm font-medium text-gray-700 mb-2">
-              Confirm Password *
-            </label>
-            <input
-              type="password"
-              id="confirmPassword"
-              name="confirmPassword"
-              value={formData.confirmPassword}
-              onChange={handleChange}
-              className="input-field"
-              placeholder="••••••••"
-              required
-            />
-          </div>
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full btn-primary disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {loading ? 'Creating Account...' : 'Create Account'}
-          </button>
-        </form>
-
-        <div className="mt-6 text-center">
-          <p className="text-sm text-gray-600">
-            Already have an account?{' '}
-            <Link to="/login" className="text-primary hover:underline font-medium">
-              Sign in here
-            </Link>
-          </p>
         </div>
 
-        <div className="mt-6 text-xs text-gray-500 text-center">
-          By creating an account, you agree to our Terms of Service and Privacy Policy
+        <div className="relative hidden min-h-[320px] lg:block">
+          <img
+            src={menImage}
+            alt="Model wearing a charcoal wool overshirt and pleated trousers"
+            className="absolute inset-0 h-full w-full object-cover"
+          />
+          <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent" />
+          <div className="absolute inset-x-0 bottom-0 p-10">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.24em] text-white/70">Members</p>
+            <p className="mt-2 max-w-xs text-2xl font-semibold leading-tight text-white">
+              Your cart, orders and details — kept together.
+            </p>
+            <ul className="mt-5 space-y-2 text-[13px] text-white/80">
+              {['Save pieces between visits', 'Track every order', 'Faster checkout next time'].map((item) => (
+                <li key={item} className="flex items-center gap-2">
+                  <FiCheck aria-hidden="true" className="h-3.5 w-3.5 text-accent" /> {item}
+                </li>
+              ))}
+            </ul>
+          </div>
         </div>
       </div>
     </div>

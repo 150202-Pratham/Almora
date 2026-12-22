@@ -1,376 +1,267 @@
-import React, { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import { toast } from 'react-hot-toast';
+import { FiLogOut } from 'react-icons/fi';
 import { useAuth } from '../hooks/useAuth';
 import authService from '../api/authService';
-import Toast from '../components/Toast';
+import { Button, Input } from '../components/ui';
+import { cn } from '../lib/cn';
+
+const TABS = [
+  { id: 'profile', label: 'Account' },
+  { id: 'password', label: 'Password' },
+];
 
 const ProfileSettings = () => {
-  const { user, logout } = useAuth();
-  const [activeTab, setActiveTab] = useState('profile');
-  const [loading, setLoading] = useState(false);
-  const [toast, setToast] = useState(null);
+  const { user, logout, refreshUser } = useAuth();
+  const [tab, setTab] = useState('profile');
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [savingPassword, setSavingPassword] = useState(false);
 
-  // Profile form state
-  const [profileData, setProfileData] = useState({
-    name: '',
-    email: '',
-    phone: '',
-    address: ''
-  });
+  const [profileData, setProfileData] = useState({ name: '', email: '', phone: '', address: '' });
+  const [profileErrors, setProfileErrors] = useState({});
 
-  // Password form state
   const [passwordData, setPasswordData] = useState({
     currentPassword: '',
     newPassword: '',
-    confirmPassword: ''
+    confirmPassword: '',
   });
-
-  const [profileErrors, setProfileErrors] = useState({});
   const [passwordErrors, setPasswordErrors] = useState({});
 
   useEffect(() => {
-    if (user) {
-      setProfileData({
-        name: user.name || '',
-        email: user.email || '',
-        phone: user.phone || '',
-        address: user.address || ''
-      });
-    }
+    if (!user) return;
+    setProfileData({
+      name: user.name || '',
+      email: user.email || '',
+      phone: user.phone || '',
+      address: user.address || '',
+    });
   }, [user]);
-
-  const showToast = (message, type = 'success') => {
-    setToast({ message, type });
-    setTimeout(() => setToast(null), 3000);
-  };
-
-  // Handle profile input change
-  const handleProfileChange = (e) => {
-    const { name, value } = e.target;
-    setProfileData((prev) => ({
-      ...prev,
-      [name]: value
-    }));
-    if (profileErrors[name]) {
-      setProfileErrors((prev) => ({
-        ...prev,
-        [name]: ''
-      }));
-    }
-  };
-
-  // Handle password input change
-  const handlePasswordChange = (e) => {
-    const { name, value } = e.target;
-    setPasswordData((prev) => ({
-      ...prev,
-      [name]: value
-    }));
-    if (passwordErrors[name]) {
-      setPasswordErrors((prev) => ({
-        ...prev,
-        [name]: ''
-      }));
-    }
-  };
-
-  // Validate profile form
-  const validateProfile = () => {
-    const errors = {};
-    if (!profileData.name.trim()) errors.name = 'Name is required';
-    if (!profileData.email.trim()) errors.email = 'Email is required';
-    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(profileData.email)) errors.email = 'Invalid email format';
-    
-    setProfileErrors(errors);
-    return Object.keys(errors).length === 0;
-  };
-
-  // Validate password form
-  const validatePassword = () => {
-    const errors = {};
-    if (!passwordData.currentPassword) errors.currentPassword = 'Current password is required';
-    if (!passwordData.newPassword) errors.newPassword = 'New password is required';
-    else if (passwordData.newPassword.length < 6) errors.newPassword = 'Password must be at least 6 characters';
-    if (passwordData.newPassword !== passwordData.confirmPassword) errors.confirmPassword = 'Passwords do not match';
-    
-    setPasswordErrors(errors);
-    return Object.keys(errors).length === 0;
-  };
-
-  // Handle profile update
-  const handleProfileSubmit = async (e) => {
-    e.preventDefault();
-    if (!validateProfile()) return;
-
-    setLoading(true);
-    try {
-      await authService.updateUserProfile(user.id, {
-        name: profileData.name,
-        email: profileData.email,
-        phone: profileData.phone,
-        address: profileData.address
-      });
-      showToast('Profile updated successfully!', 'success');
-    } catch (error) {
-      showToast(error.message || 'Failed to update profile', 'error');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // Handle password update
-  const handlePasswordSubmit = async (e) => {
-    e.preventDefault();
-    if (!validatePassword()) return;
-
-    setLoading(true);
-    try {
-      await authService.updatePassword(user.id, {
-        currentPassword: passwordData.currentPassword,
-        newPassword: passwordData.newPassword
-      });
-      showToast('Password updated successfully!', 'success');
-      setPasswordData({
-        currentPassword: '',
-        newPassword: '',
-        confirmPassword: ''
-      });
-    } catch (error) {
-      showToast(error.message || 'Failed to update password', 'error');
-    } finally {
-      setLoading(false);
-    }
-  };
 
   if (!user) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <div className="text-center">
-          <p className="text-gray-600 text-lg">Please log in to access profile settings</p>
-        </div>
+      <div className="shell py-20 text-center">
+        <p className="text-sm text-muted">Sign in to manage your account.</p>
+        <Button to="/login" className="mt-4">
+          Sign in
+        </Button>
       </div>
     );
   }
 
+  const handleProfileChange = (event) => {
+    const { name, value } = event.target;
+    setProfileData((state) => ({ ...state, [name]: value }));
+    if (profileErrors[name]) setProfileErrors((state) => ({ ...state, [name]: '' }));
+  };
+
+  const handlePasswordChange = (event) => {
+    const { name, value } = event.target;
+    setPasswordData((state) => ({ ...state, [name]: value }));
+    if (passwordErrors[name]) setPasswordErrors((state) => ({ ...state, [name]: '' }));
+  };
+
+  const submitProfile = async (event) => {
+    event.preventDefault();
+
+    const errors = {};
+    if (!profileData.name.trim()) errors.name = 'Enter your name';
+    if (!profileData.email.trim()) errors.email = 'Enter your email';
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(profileData.email)) errors.email = 'Check this email';
+
+    setProfileErrors(errors);
+    if (Object.keys(errors).length > 0) return;
+
+    setSavingProfile(true);
+    try {
+      await authService.updateUserProfile(user.id, {
+        name: profileData.name.trim(),
+        email: profileData.email.trim(),
+        phone: profileData.phone.trim(),
+        address: profileData.address.trim(),
+      });
+      refreshUser();
+      toast.success('Account details saved');
+    } catch (error) {
+      toast.error(error?.message || 'Could not save your details');
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const submitPassword = async (event) => {
+    event.preventDefault();
+
+    const errors = {};
+    if (!passwordData.currentPassword) errors.currentPassword = 'Enter your current password';
+    if (!passwordData.newPassword) errors.newPassword = 'Choose a new password';
+    else if (passwordData.newPassword.length < 6) errors.newPassword = 'Use at least 6 characters';
+    if (passwordData.newPassword !== passwordData.confirmPassword) {
+      errors.confirmPassword = 'Passwords do not match';
+    }
+
+    setPasswordErrors(errors);
+    if (Object.keys(errors).length > 0) return;
+
+    setSavingPassword(true);
+    try {
+      await authService.updatePassword(user.id, {
+        currentPassword: passwordData.currentPassword,
+        newPassword: passwordData.newPassword,
+      });
+      toast.success('Password updated');
+      setPasswordData({ currentPassword: '', newPassword: '', confirmPassword: '' });
+    } catch (error) {
+      toast.error(error?.message || 'Could not update the password');
+    } finally {
+      setSavingPassword(false);
+    }
+  };
+
   return (
-    <div className="min-h-screen bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
-      {toast && <Toast message={toast.message} type={toast.type} />}
-
-      <div className="max-w-2xl mx-auto">
-        {/* Header */}
-        <div className="bg-white rounded-lg shadow-md p-6 mb-6">
-          <h1 className="text-3xl font-bold text-gray-900 mb-2">Profile Settings</h1>
-          <p className="text-gray-600">Manage your account details and security preferences</p>
+    <div className="shell py-10 lg:py-14">
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-accent">Account</p>
+          <h1 className="mt-2 text-3xl font-semibold tracking-tight text-ink sm:text-4xl">Settings</h1>
+          <p className="mt-1 text-sm text-muted">Manage how we reach you and keep your account secure.</p>
         </div>
 
-        {/* Tabs */}
-        <div className="bg-white rounded-lg shadow-md overflow-hidden">
-          <div className="flex border-b border-gray-200">
-            <button
-              onClick={() => setActiveTab('profile')}
-              className={`flex-1 py-4 px-6 text-center font-medium transition-colors ${
-                activeTab === 'profile'
-                  ? 'border-b-2 border-yellow-500 text-yellow-600'
-                  : 'text-gray-600 hover:text-gray-900'
-              }`}
-            >
-              Account Information
-            </button>
-            <button
-              onClick={() => setActiveTab('password')}
-              className={`flex-1 py-4 px-6 text-center font-medium transition-colors ${
-                activeTab === 'password'
-                  ? 'border-b-2 border-yellow-500 text-yellow-600'
-                  : 'text-gray-600 hover:text-gray-900'
-              }`}
-            >
-              Change Password
-            </button>
-          </div>
+        <button
+          type="button"
+          onClick={logout}
+          className="inline-flex items-center gap-1.5 text-[12px] font-medium text-muted transition-colors hover:text-danger"
+        >
+          <FiLogOut aria-hidden="true" className="h-3.5 w-3.5" /> Sign out
+        </button>
+      </header>
 
-          {/* Tab Content */}
-          <div className="p-6">
-            {/* Profile Tab */}
-            {activeTab === 'profile' && (
-              <form onSubmit={handleProfileSubmit}>
-                <div className="space-y-6">
-                  {/* Name */}
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
-                      Full Name *
-                    </label>
-                    <input
-                      type="text"
-                      name="name"
-                      value={profileData.name}
-                      onChange={handleProfileChange}
-                      className={`w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-yellow-500 focus:border-transparent outline-none transition ${
-                        profileErrors.name ? 'border-red-500' : 'border-gray-300'
-                      }`}
-                      placeholder="Enter your full name"
-                    />
-                    {profileErrors.name && (
-                      <p className="mt-1 text-sm text-red-600">{profileErrors.name}</p>
-                    )}
-                  </div>
-
-                  {/* Email */}
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
-                      Email Address *
-                    </label>
-                    <input
-                      type="email"
-                      name="email"
-                      value={profileData.email}
-                      onChange={handleProfileChange}
-                      className={`w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-yellow-500 focus:border-transparent outline-none transition ${
-                        profileErrors.email ? 'border-red-500' : 'border-gray-300'
-                      }`}
-                      placeholder="Enter your email"
-                    />
-                    {profileErrors.email && (
-                      <p className="mt-1 text-sm text-red-600">{profileErrors.email}</p>
-                    )}
-                  </div>
-
-                  {/* Phone */}
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
-                      Phone Number
-                    </label>
-                    <input
-                      type="tel"
-                      name="phone"
-                      value={profileData.phone}
-                      onChange={handleProfileChange}
-                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-yellow-500 focus:border-transparent outline-none transition"
-                      placeholder="Enter your phone number"
-                    />
-                  </div>
-
-                  {/* Address */}
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
-                      Address
-                    </label>
-                    <textarea
-                      name="address"
-                      value={profileData.address}
-                      onChange={handleProfileChange}
-                      rows="4"
-                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-yellow-500 focus:border-transparent outline-none transition"
-                      placeholder="Enter your address"
-                    />
-                  </div>
-
-                  {/* Submit Button */}
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="w-full bg-yellow-500 hover:bg-yellow-600 text-white font-medium py-2 px-4 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    {loading ? 'Saving...' : 'Save Changes'}
-                  </button>
-                </div>
-              </form>
-            )}
-
-            {/* Password Tab */}
-            {activeTab === 'password' && (
-              <form onSubmit={handlePasswordSubmit}>
-                <div className="space-y-6">
-                  {/* Current Password */}
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
-                      Current Password *
-                    </label>
-                    <input
-                      type="password"
-                      name="currentPassword"
-                      value={passwordData.currentPassword}
-                      onChange={handlePasswordChange}
-                      className={`w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-yellow-500 focus:border-transparent outline-none transition ${
-                        passwordErrors.currentPassword ? 'border-red-500' : 'border-gray-300'
-                      }`}
-                      placeholder="Enter current password"
-                    />
-                    {passwordErrors.currentPassword && (
-                      <p className="mt-1 text-sm text-red-600">{passwordErrors.currentPassword}</p>
-                    )}
-                  </div>
-
-                  {/* New Password */}
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
-                      New Password *
-                    </label>
-                    <input
-                      type="password"
-                      name="newPassword"
-                      value={passwordData.newPassword}
-                      onChange={handlePasswordChange}
-                      className={`w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-yellow-500 focus:border-transparent outline-none transition ${
-                        passwordErrors.newPassword ? 'border-red-500' : 'border-gray-300'
-                      }`}
-                      placeholder="Enter new password"
-                    />
-                    {passwordErrors.newPassword && (
-                      <p className="mt-1 text-sm text-red-600">{passwordErrors.newPassword}</p>
-                    )}
-                  </div>
-
-                  {/* Confirm Password */}
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
-                      Confirm Password *
-                    </label>
-                    <input
-                      type="password"
-                      name="confirmPassword"
-                      value={passwordData.confirmPassword}
-                      onChange={handlePasswordChange}
-                      className={`w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-yellow-500 focus:border-transparent outline-none transition ${
-                        passwordErrors.confirmPassword ? 'border-red-500' : 'border-gray-300'
-                      }`}
-                      placeholder="Confirm new password"
-                    />
-                    {passwordErrors.confirmPassword && (
-                      <p className="mt-1 text-sm text-red-600">{passwordErrors.confirmPassword}</p>
-                    )}
-                  </div>
-
-                  {/* Password Requirements */}
-                  <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
-                    <p className="text-sm font-medium text-blue-900 mb-2">Password Requirements:</p>
-                    <ul className="text-sm text-blue-800 space-y-1">
-                      <li>• At least 6 characters long</li>
-                      <li>• Must match the confirmation password</li>
-                    </ul>
-                  </div>
-
-                  {/* Submit Button */}
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="w-full bg-yellow-500 hover:bg-yellow-600 text-white font-medium py-2 px-4 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    {loading ? 'Updating...' : 'Update Password'}
-                  </button>
-                </div>
-              </form>
-            )}
-          </div>
+      <div className="mt-8 flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-surface px-5 py-4">
+        <span className="grid h-10 w-10 place-items-center rounded-full bg-ink text-[13px] font-semibold text-canvas">
+          {(user.name || user.email || 'A').slice(0, 1).toUpperCase()}
+        </span>
+        <div className="min-w-0">
+          <p className="truncate text-[13px] font-semibold text-ink">{user.name || 'Almora customer'}</p>
+          <p className="truncate text-[12px] text-muted">{user.email}</p>
         </div>
+        <span
+          className={cn(
+            'ml-auto rounded-full px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.12em]',
+            user.verified ? 'bg-accent/10 text-ink' : 'bg-ink/[0.06] text-muted'
+          )}
+        >
+          {user.verified ? 'Verified' : 'Unverified'}
+        </span>
+      </div>
 
-        {/* Logout Button */}
-        <div className="mt-6 text-center">
+      <div className="mt-6 inline-flex rounded-full border border-line bg-surface p-1">
+        {TABS.map((item) => (
           <button
-            onClick={logout}
-            className="text-red-600 hover:text-red-700 font-medium transition-colors"
+            key={item.id}
+            type="button"
+            onClick={() => setTab(item.id)}
+            aria-pressed={tab === item.id}
+            className={cn(
+              'rounded-full px-5 py-2 text-[13px] font-semibold transition',
+              tab === item.id ? 'bg-ink text-canvas' : 'text-muted hover:text-ink'
+            )}
           >
-            Sign Out
+            {item.label}
           </button>
-        </div>
+        ))}
+      </div>
+
+      <div className="mt-6 max-w-xl rounded-2xl border border-line bg-surface p-6 sm:p-8">
+        {tab === 'profile' ? (
+          <form onSubmit={submitProfile} noValidate>
+            <h2 className="text-sm font-semibold text-ink">Account details</h2>
+
+            <div className="mt-5 space-y-5">
+              <Input
+                label="Full name"
+                name="name"
+                autoComplete="name"
+                value={profileData.name}
+                onChange={handleProfileChange}
+                error={profileErrors.name}
+              />
+              <Input
+                label="Email"
+                name="email"
+                type="email"
+                autoComplete="email"
+                value={profileData.email}
+                onChange={handleProfileChange}
+                error={profileErrors.email}
+              />
+              <Input
+                label="Phone"
+                name="phone"
+                type="tel"
+                autoComplete="tel"
+                value={profileData.phone}
+                onChange={handleProfileChange}
+                placeholder="Optional"
+              />
+              <div>
+                <label htmlFor="address" className="mb-2 block text-[13px] font-semibold text-ink">
+                  Default address
+                </label>
+                <textarea
+                  id="address"
+                  name="address"
+                  rows={3}
+                  value={profileData.address}
+                  onChange={handleProfileChange}
+                  placeholder="Optional — used to prefill checkout"
+                  className="w-full resize-none rounded-xl border border-line bg-canvas p-3 text-sm text-ink outline-none transition placeholder:text-muted/70 focus:border-accent focus:ring-4 focus:ring-accent/15"
+                />
+              </div>
+            </div>
+
+            <Button type="submit" className="mt-6" loading={savingProfile}>
+              Save changes
+            </Button>
+          </form>
+        ) : (
+          <form onSubmit={submitPassword} noValidate>
+            <h2 className="text-sm font-semibold text-ink">Change password</h2>
+
+            <div className="mt-5 space-y-5">
+              <Input
+                label="Current password"
+                name="currentPassword"
+                type="password"
+                autoComplete="current-password"
+                value={passwordData.currentPassword}
+                onChange={handlePasswordChange}
+                error={passwordErrors.currentPassword}
+              />
+              <Input
+                label="New password"
+                name="newPassword"
+                type="password"
+                autoComplete="new-password"
+                value={passwordData.newPassword}
+                onChange={handlePasswordChange}
+                error={passwordErrors.newPassword}
+                hint="At least 6 characters."
+              />
+              <Input
+                label="Confirm new password"
+                name="confirmPassword"
+                type="password"
+                autoComplete="new-password"
+                value={passwordData.confirmPassword}
+                onChange={handlePasswordChange}
+                error={passwordErrors.confirmPassword}
+              />
+            </div>
+
+            <Button type="submit" className="mt-6" loading={savingPassword}>
+              Update password
+            </Button>
+          </form>
+        )}
       </div>
     </div>
   );

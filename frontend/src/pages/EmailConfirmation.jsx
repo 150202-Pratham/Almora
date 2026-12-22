@@ -1,87 +1,101 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { FiAlertCircle, FiCheckCircle, FiMail } from 'react-icons/fi';
 import authService from '../api/authService';
-import Loader from '../components/Loader';
+import { Button } from '../components/ui';
 
 const EmailConfirmation = ({ showToast }) => {
   const [searchParams] = useSearchParams();
-  const [status, setStatus] = useState('verifying'); // verifying, success, error, pending
+  const [status, setStatus] = useState('verifying');
   const [message, setMessage] = useState('');
   const token = searchParams.get('token');
 
   useEffect(() => {
-    if (token) {
-      verifyEmail();
-    } else {
+    if (!token) {
       setStatus('pending');
+      return;
     }
-  }, [token]);
 
-  const verifyEmail = async () => {
-    try {
-      await authService.verifyEmail(token);
-      setStatus('success');
-      setMessage('Your email has been verified successfully!');
-      showToast && showToast('Email verified successfully!', 'success');
-    } catch (error) {
-      setStatus('error');
-      setMessage(error.message || 'Email verification failed. The link may have expired.');
-      showToast && showToast('Email verification failed', 'error');
-    }
-  };
+    let cancelled = false;
+
+    const verify = async () => {
+      try {
+        await authService.verifyEmail(token);
+        if (cancelled) return;
+        setStatus('success');
+        setMessage('Your email is verified. You can sign in and shop.');
+        showToast && showToast('Email verified', 'success');
+      } catch (error) {
+        if (cancelled) return;
+        setStatus('error');
+        setMessage(error?.message || 'This verification link has expired or was already used.');
+      }
+    };
+
+    verify();
+    return () => {
+      cancelled = true;
+    };
+  }, [token, showToast]);
 
   return (
-    <div className="container mx-auto px-4 py-12">
-      <div className="max-w-md mx-auto bg-white p-8 rounded-lg shadow-lg text-center">
+    <div className="shell py-20">
+      <div className="mx-auto max-w-md rounded-3xl border border-line bg-surface p-8 text-center sm:p-10">
         {status === 'verifying' && (
           <>
-            <Loader />
-            <h2 className="text-2xl font-bold mt-4 mb-2">Verifying Email</h2>
-            <p className="text-gray-600">Please wait while we verify your email address...</p>
+            <span
+              aria-hidden="true"
+              className="mx-auto block h-8 w-8 animate-spin rounded-full border-2 border-accent border-t-transparent"
+            />
+            <h1 className="mt-5 text-xl font-semibold text-ink">Verifying your email</h1>
+            <p className="mt-2 text-sm text-muted">One moment while we confirm the link.</p>
           </>
         )}
 
         {status === 'success' && (
           <>
-            <div className="text-6xl mb-4">✅</div>
-            <h2 className="text-2xl font-bold mb-4 text-green-600">Email Verified!</h2>
-            <p className="text-gray-600 mb-6">{message}</p>
-            <Link to="/login" className="btn-primary">
-              Continue to Login
-            </Link>
+            <FiCheckCircle aria-hidden="true" className="mx-auto h-10 w-10 text-accent" />
+            <h1 className="mt-5 text-xl font-semibold text-ink">Email verified</h1>
+            <p className="mt-2 text-sm text-muted">{message}</p>
+            <Button to="/login" className="mt-6 w-full">
+              Continue to sign in
+            </Button>
           </>
         )}
 
         {status === 'error' && (
           <>
-            <div className="text-6xl mb-4">❌</div>
-            <h2 className="text-2xl font-bold mb-4 text-red-600">Verification Failed</h2>
-            <p className="text-gray-600 mb-6">{message}</p>
-            <div className="space-y-3">
-              <Link to="/register" className="block btn-primary">
-                Register Again
-              </Link>
-              <Link to="/login" className="block text-secondary hover:underline">
-                Go to Login
-              </Link>
-            </div>
+            <FiAlertCircle aria-hidden="true" className="mx-auto h-10 w-10 text-danger" />
+            <h1 className="mt-5 text-xl font-semibold text-ink">Verification failed</h1>
+            <p className="mt-2 text-sm text-muted">{message}</p>
+            <Button to="/register" className="mt-6 w-full">
+              Create the account again
+            </Button>
+            <Button to="/login" variant="ghost" className="mt-2 w-full">
+              Go to sign in
+            </Button>
           </>
         )}
 
         {status === 'pending' && (
           <>
-            <div className="text-6xl mb-4">📧</div>
-            <h2 className="text-2xl font-bold mb-4">Check Your Email</h2>
-            <p className="text-gray-600 mb-6">
-              We've sent a verification link to your email address. Please check your inbox and click the link to verify your account.
+            <FiMail aria-hidden="true" className="mx-auto h-10 w-10 text-accent" />
+            <h1 className="mt-5 text-xl font-semibold text-ink">Check your inbox</h1>
+            <p className="mt-2 text-sm leading-relaxed text-muted">
+              We sent a verification link to your email address. Open it to activate your account — the
+              link stays valid for 24 hours.
             </p>
-            <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 mb-6">
-              <p className="text-sm text-gray-700">
-                <strong>Note:</strong> The verification link will expire in 24 hours. If you don't see the email, please check your spam folder.
-              </p>
-            </div>
-            <Link to="/login" className="btn-primary">
-              Back to Login
+            <p className="mt-3 rounded-xl bg-ink/[0.04] p-3 text-[12px] text-muted">
+              Nothing arrived? Check spam, then try signing in — some inboxes delay delivery.
+            </p>
+            <Button to="/login" className="mt-6 w-full">
+              Back to sign in
+            </Button>
+            <Link
+              to="/contact-us"
+              className="mt-4 inline-block text-[12px] font-medium text-muted underline decoration-line underline-offset-4 hover:text-ink"
+            >
+              Need help?
             </Link>
           </>
         )}

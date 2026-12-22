@@ -1,111 +1,112 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { FiArrowRight, FiLock } from 'react-icons/fi';
 import { useAuth } from '../hooks/useAuth';
+import { Button, Input } from '../components/ui';
+import womenImage from '../assets/home/women.jpg';
 
 const Login = ({ showToast }) => {
-  const [formData, setFormData] = useState({
-    email: '',
-    password: '',
-  });
+  const [formData, setFormData] = useState({ email: '', password: '' });
+  const [fieldErrors, setFieldErrors] = useState({});
   const [loading, setLoading] = useState(false);
+
   const { login } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const redirect = searchParams.get('redirect');
 
-  const handleChange = (e) => {
-    setFormData({
-      ...formData,
-      [e.target.name]: e.target.value,
-    });
+  const handleChange = (event) => {
+    const { name, value } = event.target;
+    setFormData((state) => ({ ...state, [name]: value }));
+    if (fieldErrors[name]) setFieldErrors((state) => ({ ...state, [name]: '' }));
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    
-    if (!formData.email || !formData.password) {
-      showToast('Please fill in all fields', 'warning');
-      return;
-    }
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+
+    const errors = {};
+    if (!formData.email.trim()) errors.email = 'Enter your email address';
+    if (!formData.password) errors.password = 'Enter your password';
+
+    setFieldErrors(errors);
+    if (Object.keys(errors).length > 0) return;
 
     setLoading(true);
     const result = await login(formData);
     setLoading(false);
 
     if (result.success) {
-      showToast('Login successful!', 'success');
-      navigate('/');
+      showToast && showToast('Welcome back', 'success');
+      const safeRedirect = redirect && redirect.startsWith('/') && !redirect.startsWith('//');
+      navigate(safeRedirect ? redirect : '/');
     } else {
-      showToast(result.error, 'error');
+      showToast && showToast(result.error || 'Those details did not match an account', 'error');
     }
   };
 
   return (
-    <div className="container mx-auto px-4 py-12">
-      <div className="max-w-md mx-auto bg-white p-8 rounded-lg shadow-lg">
-        <h1 className="text-3xl font-bold text-center mb-8">Sign In</h1>
+    <div className="shell py-10 lg:py-16">
+      <div className="grid overflow-hidden rounded-3xl border border-line bg-surface lg:grid-cols-2">
+        <div className="order-2 px-6 py-10 sm:px-12 lg:order-1 lg:py-16">
+          <div className="mx-auto w-full max-w-sm">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.24em] text-accent">Account</p>
+            <h1 className="mt-2 text-2xl font-semibold tracking-tight text-ink sm:text-3xl">Welcome back</h1>
+            <p className="mt-2 text-sm text-muted">Sign in to see your cart, orders and saved details.</p>
 
-        <form onSubmit={handleSubmit} className="space-y-6">
-          <div>
-            <label htmlFor="email" className="block text-sm font-medium text-gray-700 mb-2">
-              Email Address
-            </label>
-            <input
-              type="email"
-              id="email"
-              name="email"
-              value={formData.email}
-              onChange={handleChange}
-              className="input-field"
-              placeholder="your@email.com"
-              required
-            />
+            <form onSubmit={handleSubmit} className="mt-8 space-y-5" noValidate>
+              <Input
+                label="Email"
+                name="email"
+                type="email"
+                autoComplete="email"
+                placeholder="you@example.com"
+                value={formData.email}
+                onChange={handleChange}
+                error={fieldErrors.email}
+              />
+
+              <Input
+                label="Password"
+                name="password"
+                type="password"
+                autoComplete="current-password"
+                placeholder="••••••••"
+                value={formData.password}
+                onChange={handleChange}
+                error={fieldErrors.password}
+              />
+
+              <Button type="submit" size="lg" className="w-full" loading={loading}>
+                Sign in <FiArrowRight aria-hidden="true" />
+              </Button>
+            </form>
+
+            <p className="mt-6 text-center text-[13px] text-muted">
+              New to Almora?{' '}
+              <Link to="/register" className="font-semibold text-ink underline decoration-line underline-offset-4 hover:text-accent">
+                Create an account
+              </Link>
+            </p>
+
+            <p className="mt-8 flex items-start gap-2 text-[11px] leading-relaxed text-muted">
+              <FiLock aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
+              Your details are used only for orders and delivery updates.
+            </p>
           </div>
-
-          <div>
-            <label htmlFor="password" className="block text-sm font-medium text-gray-700 mb-2">
-              Password
-            </label>
-            <input
-              type="password"
-              id="password"
-              name="password"
-              value={formData.password}
-              onChange={handleChange}
-              className="input-field"
-              placeholder="••••••••"
-              required
-            />
-          </div>
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full btn-primary disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {loading ? 'Signing In...' : 'Sign In'}
-          </button>
-        </form>
-
-        <div className="mt-6 text-center space-y-2">
-          <p className="text-sm text-gray-600">
-            Don't have an account?{' '}
-            <Link to="/register" className="text-primary hover:underline font-medium">
-              Register here
-            </Link>
-          </p>
-          <Link to="/forgot-password" className="text-sm text-secondary hover:underline block">
-            Forgot Password?
-          </Link>
         </div>
 
-        <div className="mt-6 border-t border-gray-300 pt-6">
-          <p className="text-center text-sm text-gray-600 mb-4">Or continue with</p>
-          <div className="grid grid-cols-2 gap-4">
-            <button className="flex items-center justify-center gap-2 border border-gray-300 py-2 rounded-lg hover:bg-gray-50 transition-colors">
-              <span>🔵</span> Google
-            </button>
-            <button className="flex items-center justify-center gap-2 border border-gray-300 py-2 rounded-lg hover:bg-gray-50 transition-colors">
-              <span>📘</span> Facebook
-            </button>
+        <div className="relative order-1 hidden min-h-[320px] lg:order-2 lg:block">
+          <img
+            src={womenImage}
+            alt="Model wearing a long oatmeal linen dress"
+            className="absolute inset-0 h-full w-full object-cover"
+          />
+          <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent" />
+          <div className="absolute inset-x-0 bottom-0 p-10">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.24em] text-white/70">The studio</p>
+            <p className="mt-2 max-w-xs text-2xl font-semibold leading-tight text-white">
+              Fewer pieces, cut to last.
+            </p>
           </div>
         </div>
       </div>
