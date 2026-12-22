@@ -1,547 +1,437 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { FiArrowRight, FiCreditCard, FiLock, FiPackage, FiRefreshCw } from 'react-icons/fi';
+import { Elements } from '@stripe/react-stripe-js';
 import { useCart } from '../hooks/useCart';
 import { useAuth } from '../hooks/useAuth';
 import orderService from '../api/orderService';
 import paymentService from '../api/paymentService';
 import StripePaymentForm from '../components/StripePaymentForm';
-import { Elements } from '@stripe/react-stripe-js';
+import { Button, Input } from '../components/ui';
+import { cn } from '../lib/cn';
+
+const formatPrice = (value) => `₹${Number(value || 0).toLocaleString('en-IN')}`;
+
+const PIN_RE = /^[1-9]\d{5}$/;
+
+/** Accepts 9876543210, 98765 43210, +91 9876543210; returns the 10 digits or null. */
+const normalizePhone = (value) => {
+  const cleaned = String(value || '').replace(/[\s()-]/g, '');
+  const match = cleaned.match(/^(?:\+?91)?([6-9]\d{9})$/);
+  return match ? match[1] : null;
+};
+
+const FIELDS = [
+  { name: 'fullName', label: 'Full name', autoComplete: 'name', span: 1 },
+  {
+    name: 'phone',
+    label: 'Phone',
+    type: 'tel',
+    autoComplete: 'tel',
+    placeholder: '98765 43210',
+    hint: '10-digit mobile number',
+    maxLength: 16,
+    span: 1,
+  },
+  { name: 'email', label: 'Email', type: 'email', autoComplete: 'email', span: 2 },
+  { name: 'address', label: 'Address', autoComplete: 'street-address', span: 2 },
+  { name: 'city', label: 'City', autoComplete: 'address-level2', span: 1 },
+  { name: 'state', label: 'State', autoComplete: 'address-level1', span: 1 },
+  {
+    name: 'pincode',
+    label: 'PIN code',
+    autoComplete: 'postal-code',
+    inputMode: 'numeric',
+    hint: '6 digits',
+    maxLength: 6,
+    span: 1,
+  },
+];
+
+const PAYMENT_METHODS = [
+  {
+    id: 'cod',
+    title: 'Cash on delivery',
+    copy: 'Pay in cash when the order arrives.',
+    icon: FiPackage,
+  },
+  {
+    id: 'card',
+    title: 'Card',
+    copy: 'Visa, Mastercard, RuPay and UPI via Stripe.',
+    icon: FiCreditCard,
+  },
+];
 
 const Checkout = ({ showToast }) => {
   const { cart, cartTotal, clearCart } = useCart();
   const { user } = useAuth();
   const navigate = useNavigate();
-  const [loading, setLoading] = useState(false);
-  const [clientSecret, setClientSecret] = useState('');
-  const [stripePromise, setStripePromise] = useState(null);
-  const [paymentProcessing, setPaymentProcessing] = useState(false);
+
   const [formData, setFormData] = useState({
     fullName: user?.name || '',
     email: user?.email || '',
-    phone: '',
+    phone: user?.phone || '',
     address: '',
     city: '',
     state: '',
     pincode: '',
-    paymentMethod: 'cod',
   });
+  const [method, setMethod] = useState('cod');
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [placing, setPlacing] = useState(false);
 
-  const handleChange = (e) => {
-    setFormData({
-      ...formData,
-      [e.target.name]: e.target.value,
-    });
+  const [stripePromise, setStripePromise] = useState(null);
+  const [clientSecret, setClientSecret] = useState('');
+  const [paymentLoading, setPaymentLoading] = useState(false);
+  const [paymentError, setPaymentError] = useState(null);
+  const [paymentAttempt, setPaymentAttempt] = useState(0);
+
+  const items = cart?.items || [];
+  const subtotal = cart?.subtotal ?? cartTotal ?? 0;
+  const tax = cart?.tax || 0;
+  const discount = cart?.discount || 0;
+  const total = cart?.total ?? cartTotal ?? 0;
+
+  const detailsComplete = useMemo(
+    () =>
+      ['fullName', 'email', 'address', 'city', 'state'].every((key) => String(formData[key] || '').trim()) &&
+      Boolean(normalizePhone(formData.phone)) &&
+      PIN_RE.test(String(formData.pincode || '').trim()),
+    [formData]
+  );
+
+  const handleChange = (event) => {
+    const { name, value } = event.target;
+    setFormData((state) => ({ ...state, [name]: value }));
+    if (fieldErrors[name]) setFieldErrors((state) => ({ ...state, [name]: '' }));
   };
 
-  // Handle payment processing
-  const handlePaymentSuccess = async (paymentIntent) => {
+  const validateDetails = () => {
+    const errors = {};
+    if (!formData.fullName.trim()) errors.fullName = 'Required';
+    if (!formData.email.trim()) errors.email = 'Required';
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) errors.email = 'Check this email';
+    if (!formData.phone.trim()) errors.phone = 'Required';
+    else if (!normalizePhone(formData.phone)) errors.phone = 'Enter a 10-digit mobile number';
+    if (!formData.address.trim()) errors.address = 'Required';
+    if (!formData.city.trim()) errors.city = 'Required';
+    if (!formData.state.trim()) errors.state = 'Required';
+    if (!formData.pincode.trim()) errors.pincode = 'Required';
+    else if (!PIN_RE.test(formData.pincode.trim())) errors.pincode = 'Enter a 6-digit PIN code';
+
+    setFieldErrors(errors);
+    return Object.keys(errors).length === 0;
+  };
+
+  const shippingAddress = () => ({
+    fullName: formData.fullName.trim(),
+    phone: normalizePhone(formData.phone) || formData.phone.trim(),
+    address: formData.address.trim(),
+    city: formData.city.trim(),
+    state: formData.state.trim(),
+    pincode: formData.pincode.trim(),
+  });
+
+  const finishOrder = async (paymentMethod, paymentIntentId) => {
+    await orderService.placeOrder(shippingAddress(), paymentMethod, paymentIntentId);
+    await clearCart();
+    showToast && showToast('Order placed — we’ll email you the details', 'success');
+    navigate('/orders');
+  };
+
+  const handleCOD = async (event) => {
+    event.preventDefault();
+
+    if (method !== 'cod') return;
+
+    if (!validateDetails()) {
+      showToast && showToast('Complete your delivery details first', 'warning');
+      return;
+    }
+
+    setPlacing(true);
     try {
-      setPaymentProcessing(true);
-      
-      // Create order after payment is successful
-      const shippingAddress = {
-        fullName: formData.fullName,
-        phone: formData.phone,
-        address: formData.address,
-        city: formData.city,
-        state: formData.state,
-        pincode: formData.pincode,
-      };
-
-      const _order = await orderService.placeOrder(
-        shippingAddress,
-        formData.paymentMethod,
-        paymentIntent?.id
-      );
-
-      // Clear cart after successful order
-      await clearCart();
-
-      showToast && showToast('Payment successful! Order placed.', 'success');
-      navigate(`/orders`);
+      await finishOrder('cod');
     } catch (error) {
-      showToast && showToast(error.message || 'Failed to place order', 'error');
+      showToast && showToast(error.message || 'Could not place the order', 'error');
     } finally {
-      setPaymentProcessing(false);
+      setPlacing(false);
     }
   };
 
-  const handlePaymentError = (errorMessage) => {
-    showToast && showToast(errorMessage || 'Payment failed', 'error');
+  const handlePaymentSuccess = async (paymentIntent) => {
+    setPlacing(true);
+    try {
+      await finishOrder('card', paymentIntent?.id);
+    } catch (error) {
+      showToast && showToast(error.message || 'Payment succeeded but the order failed — contact us', 'error');
+    } finally {
+      setPlacing(false);
+    }
   };
 
-  // Initialize Stripe and create payment intent for card/online payments
   useEffect(() => {
-    const initializeStripe = async () => {
+    if (method !== 'card' || !cart || total <= 0) return undefined;
+
+    let cancelled = false;
+
+    const startPayment = async () => {
+      setPaymentLoading(true);
+      setPaymentError(null);
+
       try {
         const stripe = await paymentService.getStripe();
-        if (!stripe) {
-          throw new Error('Stripe failed to initialize');
-        }
-        setStripePromise(stripe);
+        if (!stripe) throw new Error('The payment gateway is unavailable right now.');
 
-        // Create payment intent for the order total
-        const amount = Math.round((cart?.total || cartTotal || 0) * 100); // Convert to cents
-        
-        if (amount <= 0) {
-          throw new Error('Invalid order amount');
-        }
+        const intent = await paymentService.createPaymentIntent(Math.round(total * 100), 'INR');
+        if (!intent?.clientSecret) throw new Error('The payment could not be started.');
 
-        console.log('Creating payment intent with amount:', amount);
-        const intentData = await paymentService.createPaymentIntent(
-          amount,
-          'INR'
-        );
-        
-        console.log('Payment intent response:', intentData);
-        
-        if (!intentData || !intentData.clientSecret) {
-          throw new Error('Invalid client secret received from server');
+        if (!cancelled) {
+          setStripePromise(stripe);
+          setClientSecret(intent.clientSecret);
         }
-        
-        setClientSecret(intentData.clientSecret);
       } catch (error) {
-        console.error('Payment initialization error:', error);
-        showToast && showToast(error.message || 'Failed to initialize payment', 'error');
+        if (!cancelled) {
+          setPaymentError(error?.message || 'The payment gateway is unavailable right now.');
+          setClientSecret('');
+        }
+      } finally {
+        if (!cancelled) setPaymentLoading(false);
       }
     };
 
-    if (formData.paymentMethod !== 'cod' && cart) {
-      initializeStripe();
-    }
-  }, [formData.paymentMethod, cart, cartTotal, showToast]);
+    startPayment();
 
-  const handleCODSubmit = async (e) => {
-    e.preventDefault();
+    return () => {
+      cancelled = true;
+    };
+    // total is derived from the cart; re-quote only if it changes or payment is retried.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [method, total, paymentAttempt]);
 
-    if (!cart || !cart.items || cart.items.length === 0) {
-      showToast && showToast('Your cart is empty', 'warning');
-      navigate('/cart');
-      return;
-    }
-
-    // Validate form
-    const requiredFields = ['fullName', 'email', 'phone', 'address', 'city', 'state', 'pincode'];
-    const missingFields = requiredFields.filter(field => !formData[field]);
-    
-    if (missingFields.length > 0) {
-      showToast && showToast('Please fill in all required fields', 'warning');
-      return;
-    }
-
-    setLoading(true);
-
-    try {
-      const shippingAddress = {
-        fullName: formData.fullName,
-        phone: formData.phone,
-        address: formData.address,
-        city: formData.city,
-        state: formData.state,
-        pincode: formData.pincode,
-      };
-
-      // Handle COD (Cash on Delivery) - Direct order placement
-      const _order = await orderService.placeOrder(
-        shippingAddress,
-        'cod'
-      );
-
-      // Clear cart after successful order
-      await clearCart();
-
-      showToast && showToast('Order placed successfully!', 'success');
-      navigate(`/orders`);
-    } catch (error) {
-      showToast && showToast(error.message || 'Failed to place order', 'error');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  if (!cart || !cart.items || cart.items.length === 0) {
+  if (!items.length) {
     return (
-      <div className="container mx-auto px-4 py-12 text-center">
-        <p className="text-xl text-gray-600 mb-4">Your cart is empty</p>
-        <button onClick={() => navigate('/products')} className="btn-primary">
-          Continue Shopping
-        </button>
+      <div className="shell py-20">
+        <div className="mx-auto max-w-md rounded-3xl border border-dashed border-line p-10 text-center">
+          <h1 className="text-xl font-semibold text-ink">Nothing to check out yet</h1>
+          <p className="mt-2 text-sm text-muted">Add a piece to your cart and come back.</p>
+          <Button to="/products" className="mt-6">
+            Shop the collection <FiArrowRight aria-hidden="true" />
+          </Button>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="container mx-auto px-4 py-8">
-      <h1 className="text-3xl font-bold mb-8">Checkout</h1>
+    <div className="shell py-10 lg:py-14">
+      <header>
+        <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-accent">Checkout</p>
+        <h1 className="mt-2 text-3xl font-semibold tracking-tight text-ink sm:text-4xl">Delivery & payment</h1>
+        <p className="mt-1 text-sm text-muted">
+          {items.length} {items.length === 1 ? 'piece' : 'pieces'} · {formatPrice(total)}
+        </p>
+      </header>
 
-      {/* COD Path - Wrapped in form */}
-      {formData.paymentMethod === 'cod' ? (
-        <form onSubmit={handleCODSubmit}>
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-            {/* Left Column - Shipping & Payment */}
-            <div className="lg:col-span-2 space-y-6">
-              {/* Shipping Information */}
-              <div className="bg-white rounded-lg shadow-md p-6">
-                <h2 className="text-xl font-bold mb-6">Shipping Information</h2>
+      <div className="mt-8 grid gap-10 lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-14">
+        <div className="space-y-8">
+          <form id="checkout-form" onSubmit={handleCOD} noValidate>
+            <section className="rounded-2xl border border-line bg-surface p-6 sm:p-8">
+              <h2 className="text-sm font-semibold text-ink">Delivery details</h2>
+              <p className="mt-1 text-[12px] text-muted">We only use these for this order.</p>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
-                      Full Name *
-                    </label>
-                    <input
-                      type="text"
-                      name="fullName"
-                      value={formData.fullName}
-                      onChange={handleChange}
-                      className="input-field"
-                      required
-                    />
-                  </div>
+              <div className="mt-6 grid gap-5 sm:grid-cols-2">
+                {FIELDS.map((field) => {
+                  const shared = {
+                    label: field.label,
+                    name: field.name,
+                    value: formData[field.name],
+                    onChange: handleChange,
+                    error: fieldErrors[field.name],
+                    type: field.type || 'text',
+                    autoComplete: field.autoComplete,
+                    placeholder: field.placeholder,
+                    inputMode: field.inputMode,
+                    hint: field.hint,
+                    maxLength: field.maxLength,
+                  };
 
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
-                      Email *
-                    </label>
-                    <input
-                      type="email"
-                      name="email"
-                      value={formData.email}
-                      onChange={handleChange}
-                      className="input-field"
-                      required
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
-                      Phone Number *
-                    </label>
-                    <input
-                      type="tel"
-                      name="phone"
-                      value={formData.phone}
-                      onChange={handleChange}
-                      className="input-field"
-                      placeholder="+91 1234567890"
-                      required
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
-                      Pincode *
-                    </label>
-                    <input
-                      type="text"
-                      name="pincode"
-                      value={formData.pincode}
-                      onChange={handleChange}
-                      className="input-field"
-                      required
-                    />
-                  </div>
-
-                  <div className="md:col-span-2">
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
-                      Address *
-                    </label>
-                    <textarea
-                      name="address"
-                      value={formData.address}
-                      onChange={handleChange}
-                      className="input-field"
-                      rows="3"
-                      required
-                    ></textarea>
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
-                      City *
-                    </label>
-                    <input
-                      type="text"
-                      name="city"
-                      value={formData.city}
-                      onChange={handleChange}
-                      className="input-field"
-                      required
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
-                      State *
-                    </label>
-                    <input
-                      type="text"
-                      name="state"
-                      value={formData.state}
-                      onChange={handleChange}
-                      className="input-field"
-                      required
-                    />
-                  </div>
-                </div>
+                  return (
+                    <div key={field.name} className={field.span === 2 ? 'sm:col-span-2' : undefined}>
+                      <Input {...shared} />
+                    </div>
+                  );
+                })}
               </div>
+            </section>
 
-              {/* Payment Method */}
-              <div className="bg-white rounded-lg shadow-md p-6">
-                <h2 className="text-xl font-bold mb-6">Payment Method</h2>
+            <section className="mt-8 rounded-2xl border border-line bg-surface p-6 sm:p-8">
+              <h2 className="text-sm font-semibold text-ink">Payment method</h2>
 
-                <div className="space-y-3">
-                  <label className="flex items-center gap-3 p-4 border border-gray-300 rounded-lg cursor-pointer hover:bg-gray-50">
+              <div className="mt-4 grid gap-3">
+                {PAYMENT_METHODS.map(({ id, title, copy, icon: Icon }) => (
+                  <label
+                    key={id}
+                    className={cn(
+                      'flex cursor-pointer items-center gap-4 rounded-xl border p-4 transition focus-within:ring-2 focus-within:ring-accent/40',
+                      method === id ? 'border-ink bg-ink/[0.03]' : 'border-line hover:border-ink/30'
+                    )}
+                  >
                     <input
                       type="radio"
                       name="paymentMethod"
-                      value="cod"
-                      checked={formData.paymentMethod === 'cod'}
-                      onChange={handleChange}
-                      className="w-4 h-4"
+                      value={id}
+                      checked={method === id}
+                      onChange={() => setMethod(id)}
+                      className="sr-only"
                     />
-                    <div>
-                      <div className="font-semibold">Cash on Delivery</div>
-                      <div className="text-sm text-gray-600">Pay when you receive</div>
-                    </div>
-                  </label>
-
-                  <label className="flex items-center gap-3 p-4 border border-gray-300 rounded-lg cursor-pointer hover:bg-gray-50">
-                    <input
-                      type="radio"
-                      name="paymentMethod"
-                      value="card"
-                      checked={formData.paymentMethod === 'card'}
-                      onChange={handleChange}
-                      className="w-4 h-4"
-                    />
-                    <div>
-                      <div className="font-semibold">Credit/Debit Card</div>
-                      <div className="text-sm text-gray-600">Visa, Mastercard, RuPay</div>
-                    </div>
-                  </label>
-
-                  <label className="flex items-center gap-3 p-4 border border-gray-300 rounded-lg cursor-pointer hover:bg-gray-50">
-                    <input
-                      type="radio"
-                      name="paymentMethod"
-                      value="upi"
-                      checked={formData.paymentMethod === 'upi'}
-                      onChange={handleChange}
-                      className="w-4 h-4"
-                    />
-                    <div>
-                      <div className="font-semibold">UPI</div>
-                      <div className="text-sm text-gray-600">Google Pay, PhonePe, Paytm</div>
-                    </div>
-                  </label>
-
-                  <label className="flex items-center gap-3 p-4 border border-gray-300 rounded-lg cursor-pointer hover:bg-gray-50">
-                    <input
-                      type="radio"
-                      name="paymentMethod"
-                      value="netbanking"
-                      checked={formData.paymentMethod === 'netbanking'}
-                      onChange={handleChange}
-                      className="w-4 h-4"
-                    />
-                    <div>
-                      <div className="font-semibold">Net Banking</div>
-                      <div className="text-sm text-gray-600">All major banks</div>
-                    </div>
-                  </label>
-                </div>
-              </div>
-            </div>
-
-            {/* Right Column - Order Summary */}
-            <div className="lg:col-span-1">
-              <div className="bg-white rounded-lg shadow-md p-6 sticky top-24">
-                <h2 className="text-xl font-bold mb-6">Order Summary</h2>
-
-                {/* Order Items */}
-                <div className="space-y-3 mb-6 max-h-64 overflow-y-auto">
-                  {cart.items.map((item) => (
-                    <div key={item.id} className="flex gap-3">
-                      <img
-                        src={item.productImage || 'https://via.placeholder.com/60x60'}
-                        alt={item.productName}
-                        className="w-16 h-16 object-cover rounded"
-                      />
-                      <div className="flex-1">
-                        <p className="font-medium text-sm line-clamp-2">
-                          {item.productName}
-                        </p>
-                        <p className="text-sm text-gray-600">
-                          Qty: {item.quantity} × ₹{(item.price || 0).toLocaleString()}
-                        </p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Price Breakdown */}
-                <div className="space-y-3 mb-6 border-t pt-4">
-                  <div className="flex justify-between text-sm">
-                    <span className="text-gray-600">Subtotal</span>
-                    <span className="font-semibold">
-                      ₹{((cart.subtotal || cartTotal || 0)).toLocaleString()}
+                    <span
+                      className={cn(
+                        'grid h-10 w-10 shrink-0 place-items-center rounded-full',
+                        method === id ? 'bg-ink text-canvas' : 'bg-ink/[0.06] text-ink'
+                      )}
+                    >
+                      <Icon aria-hidden="true" className="h-4 w-4" />
                     </span>
-                  </div>
-                  
-                  <div className="flex justify-between text-sm">
-                    <span className="text-gray-600">Shipping</span>
-                    <span className="font-semibold text-green-600">FREE</span>
-                  </div>
-
-                  <div className="flex justify-between text-sm">
-                    <span className="text-gray-600">Tax</span>
-                    <span className="font-semibold">
-                      ₹{((cart.tax || 0)).toLocaleString()}
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[13px] font-semibold text-ink">{title}</span>
+                      <span className="block text-[12px] text-muted">{copy}</span>
                     </span>
-                  </div>
-
-                  <div className="border-t pt-3 flex justify-between text-lg">
-                    <span className="font-bold">Total</span>
-                    <span className="font-bold text-primary">
-                      ₹{((cart.total || cartTotal || 0)).toLocaleString()}
-                    </span>
-                  </div>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={loading || paymentProcessing}
-                  className="w-full btn-primary disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  {loading ? 'Placing Order...' : 'Place Order'}
-                </button>
-
-                <p className="text-xs text-gray-500 mt-4 text-center">
-                  By placing your order, you agree to our Terms & Conditions
-                </p>
-              </div>
-            </div>
-          </div>
-        </form>
-      ) : (
-        // Online Payment Path - No outer form (Stripe form handles submission)
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          {/* Left Column - Shipping & Payment Form */}
-          <div className="lg:col-span-2 space-y-6">
-            {/* Shipping Info Display (Read-only) */}
-            <div className="bg-white rounded-lg shadow-md p-6">
-              <h2 className="text-xl font-bold mb-6">Shipping Information</h2>
-              <div className="space-y-3 text-gray-700">
-                <p><strong>Name:</strong> {formData.fullName}</p>
-                <p><strong>Email:</strong> {formData.email}</p>
-                <p><strong>Phone:</strong> {formData.phone}</p>
-                <p><strong>Address:</strong> {formData.address}</p>
-                <p><strong>City:</strong> {formData.city}, <strong>State:</strong> {formData.state}</p>
-                <p><strong>Pincode:</strong> {formData.pincode}</p>
-              </div>
-            </div>
-
-            {/* Payment Method Display */}
-            <div className="bg-white rounded-lg shadow-md p-6">
-              <h2 className="text-xl font-bold mb-4">Payment Method</h2>
-              <p className="text-gray-700 font-semibold">
-                {formData.paymentMethod === 'card' && 'Credit/Debit Card'}
-                {formData.paymentMethod === 'upi' && 'UPI'}
-                {formData.paymentMethod === 'netbanking' && 'Net Banking'}
-              </p>
-            </div>
-
-            {/* Stripe Payment Form - ONLY form in this section */}
-            {stripePromise && clientSecret ? (
-              <Elements
-                stripe={stripePromise}
-                options={{
-                  clientSecret,
-                  appearance: {
-                    theme: 'stripe',
-                  },
-                }}
-              >
-                <StripePaymentForm
-                  clientSecret={clientSecret}
-                  onSuccess={handlePaymentSuccess}
-                  onError={handlePaymentError}
-                  loading={paymentProcessing}
-                  amount={cart.total || cartTotal || 0}
-                />
-              </Elements>
-            ) : (
-              <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
-                <p className="text-sm text-blue-700">
-                  Loading payment gateway...
-                </p>
-              </div>
-            )}
-          </div>
-
-          {/* Right Column - Order Summary */}
-          <div className="lg:col-span-1">
-            <div className="bg-white rounded-lg shadow-md p-6 sticky top-24">
-              <h2 className="text-xl font-bold mb-6">Order Summary</h2>
-
-              {/* Order Items */}
-              <div className="space-y-3 mb-6 max-h-64 overflow-y-auto">
-                {cart.items.map((item) => (
-                  <div key={item.id} className="flex gap-3">
-                    <img
-                      src={item.productImage || 'https://via.placeholder.com/60x60'}
-                      alt={item.productName}
-                      className="w-16 h-16 object-cover rounded"
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        'h-4 w-4 shrink-0 rounded-full border-2',
+                        method === id ? 'border-ink bg-ink' : 'border-line'
+                      )}
                     />
-                    <div className="flex-1">
-                      <p className="font-medium text-sm line-clamp-2">
-                        {item.productName}
-                      </p>
-                      <p className="text-sm text-gray-600">
-                        Qty: {item.quantity} × ₹{(item.price || 0).toLocaleString()}
-                      </p>
-                    </div>
-                  </div>
+                  </label>
                 ))}
               </div>
 
-              {/* Price Breakdown */}
-              <div className="space-y-3 mb-6 border-t pt-4">
-                <div className="flex justify-between text-sm">
-                  <span className="text-gray-600">Subtotal</span>
-                  <span className="font-semibold">
-                    ₹{((cart.subtotal || cartTotal || 0)).toLocaleString()}
-                  </span>
+              {method === 'card' && (
+                <div className="mt-6 border-t border-line pt-6">
+                  {!detailsComplete ? (
+                    <p className="text-[13px] text-muted">
+                      Complete your delivery details above to continue to card payment.
+                    </p>
+                  ) : paymentError ? (
+                    <div className="rounded-xl border border-danger/30 bg-danger/5 p-4">
+                      <p className="text-[13px] text-ink">{paymentError}</p>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="mt-3"
+                        onClick={() => setPaymentAttempt((attempt) => attempt + 1)}
+                      >
+                        <FiRefreshCw aria-hidden="true" /> Try again
+                      </Button>
+                    </div>
+                  ) : paymentLoading || !stripePromise || !clientSecret ? (
+                    <div className="flex items-center gap-3 text-[13px] text-muted">
+                      <span
+                        aria-hidden="true"
+                        className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent"
+                      />
+                      Preparing secure payment…
+                    </div>
+                  ) : (
+                    <Elements
+                      stripe={stripePromise}
+                      options={{
+                        clientSecret,
+                        appearance: {
+                          theme: document.documentElement.classList.contains('dark') ? 'night' : 'stripe',
+                        },
+                      }}
+                    >
+                      <StripePaymentForm
+                        clientSecret={clientSecret}
+                        onSuccess={handlePaymentSuccess}
+                        onError={(message) => showToast && showToast(message || 'Payment failed', 'error')}
+                        loading={placing}
+                        amount={total}
+                      />
+                    </Elements>
+                  )}
                 </div>
-                
-                <div className="flex justify-between text-sm">
-                  <span className="text-gray-600">Shipping</span>
-                  <span className="font-semibold text-green-600">FREE</span>
-                </div>
+              )}
+            </section>
+          </form>
 
-                <div className="flex justify-between text-sm">
-                  <span className="text-gray-600">Tax</span>
-                  <span className="font-semibold">
-                    ₹{((cart.tax || 0)).toLocaleString()}
-                  </span>
-                </div>
-
-                <div className="border-t pt-3 flex justify-between text-lg">
-                  <span className="font-bold">Total</span>
-                  <span className="font-bold text-primary">
-                    ₹{((cart.total || cartTotal || 0)).toLocaleString()}
-                  </span>
-                </div>
-              </div>
-
-              <p className="text-xs text-gray-500 text-center">
-                By placing your order, you agree to our Terms & Conditions
-              </p>
-            </div>
-          </div>
+          <p className="flex items-start gap-2 text-[11px] leading-relaxed text-muted">
+            <FiLock aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
+            Payments are processed by Stripe. Almora never stores your card details.
+          </p>
         </div>
-      )}
+
+        <aside>
+          <div className="sticky top-28 rounded-2xl border border-line bg-surface p-6">
+            <h2 className="text-sm font-semibold text-ink">Order summary</h2>
+
+            <ul className="mt-4 max-h-64 space-y-3 overflow-y-auto pr-1">
+              {items.map((item) => (
+                <li key={item.id} className="flex gap-3">
+                  <div className="h-14 w-12 shrink-0 overflow-hidden rounded-lg bg-surface-alt">
+                    {item.productImage ? (
+                      <img src={item.productImage} alt="" className="h-full w-full object-cover" />
+                    ) : null}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[12px] font-medium text-ink">{item.productName}</p>
+                    <p className="text-[11px] text-muted">
+                      Qty {item.quantity}
+                      {item.size ? ` · Size ${item.size}` : ''}
+                    </p>
+                  </div>
+                  <p className="shrink-0 text-[12px] font-medium tabular-nums text-ink">
+                    {formatPrice(item.subtotal ?? (item.price || 0) * item.quantity)}
+                  </p>
+                </li>
+              ))}
+            </ul>
+
+            <dl className="mt-5 space-y-2.5 border-t border-line pt-4 text-[13px]">
+              <div className="flex justify-between gap-4">
+                <dt className="text-muted">Subtotal</dt>
+                <dd className="tabular-nums text-ink">{formatPrice(subtotal)}</dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-muted">Shipping</dt>
+                <dd className="text-accent">Free</dd>
+              </div>
+              {discount > 0 && (
+                <div className="flex justify-between gap-4">
+                  <dt className="text-muted">Discount</dt>
+                  <dd className="tabular-nums text-accent">−{formatPrice(discount)}</dd>
+                </div>
+              )}
+              <div className="flex justify-between gap-4">
+                <dt className="text-muted">Tax</dt>
+                <dd className="tabular-nums text-ink">{formatPrice(tax)}</dd>
+              </div>
+              <div className="flex justify-between gap-4 border-t border-line pt-3 text-base">
+                <dt className="font-semibold text-ink">Total</dt>
+                <dd className="font-semibold tabular-nums text-ink">{formatPrice(total)}</dd>
+              </div>
+            </dl>
+
+            {method === 'cod' ? (
+              <Button type="submit" form="checkout-form" size="lg" className="mt-6 w-full" loading={placing}>
+                Place order <FiArrowRight aria-hidden="true" />
+              </Button>
+            ) : (
+              <p className="mt-6 rounded-xl bg-ink/[0.04] p-3 text-center text-[12px] text-muted">
+                Complete the card details to pay {formatPrice(total)}.
+              </p>
+            )}
+
+            <p className="mt-4 text-center text-[11px] leading-relaxed text-muted">
+              You can cancel an order from your account before it ships.
+            </p>
+          </div>
+        </aside>
+      </div>
     </div>
   );
 };
