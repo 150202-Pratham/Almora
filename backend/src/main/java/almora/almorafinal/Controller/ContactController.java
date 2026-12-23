@@ -1,5 +1,7 @@
 package almora.almorafinal.Controller;
 
+import almora.almorafinal.DTO.ContactDTO;
+import almora.almorafinal.DTO.ContactRequest;
 import almora.almorafinal.Entities.Contact;
 import almora.almorafinal.Services.ContactService;
 import jakarta.validation.Valid;
@@ -16,7 +18,25 @@ public class ContactController {
     private final ContactService contactService;
 
     @PostMapping
-    public ResponseEntity<Contact> receiveContact(@Valid @RequestBody Contact contact) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(contactService.saveContact(contact));
+    public ResponseEntity<ContactDTO> receiveContact(@Valid @RequestBody ContactRequest request) {
+        Contact contact = new Contact();
+        contact.setName(request.getName());
+        contact.setEmail(request.getEmail());
+        contact.setPhone(request.getPhone());
+        contact.setSubject(request.getSubject());
+        contact.setMessage(request.getMessage());
+
+        Contact saved = contactService.saveContact(contact);
+        ContactDTO dto = ContactDTO.builder()
+                .id(saved.getId())
+                .name(saved.getName())
+                .email(saved.getEmail())
+                .phone(saved.getPhone())
+                .subject(saved.getSubject())
+                .message(saved.getMessage())
+                .status(saved.getStatus())
+                .createdAt(saved.getCreatedAt())
+                .build();
+        return ResponseEntity.status(HttpStatus.CREATED).body(dto);
     }
 }

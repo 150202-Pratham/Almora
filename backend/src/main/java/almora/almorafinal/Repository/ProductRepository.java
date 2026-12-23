@@ -18,4 +18,18 @@ public interface ProductRepository extends JpaRepository <Product, Long> , JpaSp
     @Modifying(flushAutomatically = true)
     @Query("UPDATE Product p SET p.stock = p.stock - :quantity WHERE p.id = :id AND p.stock >= :quantity")
     int decrementStockIfAvailable(@Param("id") Long id, @Param("quantity") int quantity);
+
+    /**
+     * Puts stock back when an order is cancelled. Products without tracked stock stay null.
+     */
+    @Modifying(flushAutomatically = true)
+    @Query("UPDATE Product p SET p.stock = p.stock + :quantity WHERE p.id = :id AND p.stock IS NOT NULL")
+    int incrementStock(@Param("id") Long id, @Param("quantity") int quantity);
+
+    /**
+     * Returns the ids of products that are referenced by at least one order item.
+     * Used by the seeder so it never deletes a product that an order depends on.
+     */
+    @Query(value = "SELECT DISTINCT product_id FROM order_items WHERE product_id IS NOT NULL", nativeQuery = true)
+    List<Long> findReferencedProductIds();
 }

@@ -3,6 +3,7 @@ package almora.almorafinal.Services;
 import almora.almorafinal.DTO.PageResponse;
 import almora.almorafinal.DTO.ProductDTO;
 import almora.almorafinal.DTO.ProductFilterRequest;
+import almora.almorafinal.DTO.ProductRequest;
 import almora.almorafinal.DTO.ReviewSummaryDTO;
 import almora.almorafinal.Entities.Product;
 import almora.almorafinal.Repository.ProductRepository;
@@ -79,9 +80,25 @@ public class ProductService {
                 .build();
     }
 
+    private Product toEntity(ProductRequest req) {
+        return Product.builder()
+                .name(req.getName())
+                .category(req.getCategory())
+                .subCategory(req.getSubCategory())
+                .brand(req.getBrand())
+                .sizes(req.getSizes())
+                .color(req.getColor())
+                .price(req.getPrice())
+                .stock(req.getStock())
+                .description(req.getDescription())
+                .imageUrls(req.getImageUrls())
+                .active(req.getActive() != null ? req.getActive() : true)
+                .build();
+    }
+
     @CacheEvict(value = "products", allEntries = true)
-    public ProductDTO addProduct(Product product) {
-        Product saved = repo.save(product);
+    public ProductDTO addProduct(ProductRequest request) {
+        Product saved = repo.save(toEntity(request));
         return toDTO(saved);
     }
 
@@ -130,21 +147,21 @@ public class ProductService {
     }
 
     @CacheEvict(value = "products", allEntries = true)
-    public ProductDTO upDateProduct(Long id, Product upDatedProduct) {
+    public ProductDTO upDateProduct(Long id, ProductRequest request) {
         Product existProduct = repo.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Product Not Found with id=" + id));
 
-        existProduct.setName(upDatedProduct.getName());
-        existProduct.setCategory(upDatedProduct.getCategory());
-        existProduct.setSubCategory(upDatedProduct.getSubCategory());
-        existProduct.setBrand(upDatedProduct.getBrand());
-        existProduct.setSizes(upDatedProduct.getSizes());
-        existProduct.setPrice(upDatedProduct.getPrice());
-        existProduct.setStock(upDatedProduct.getStock());
-        existProduct.setActive(upDatedProduct.getActive());
-        existProduct.setImageUrls(upDatedProduct.getImageUrls());
-        existProduct.setDescription(upDatedProduct.getDescription());
-        existProduct.setColor(upDatedProduct.getColor());
+        existProduct.setName(request.getName());
+        existProduct.setCategory(request.getCategory());
+        existProduct.setSubCategory(request.getSubCategory());
+        existProduct.setBrand(request.getBrand());
+        existProduct.setSizes(request.getSizes());
+        existProduct.setPrice(request.getPrice());
+        existProduct.setStock(request.getStock());
+        existProduct.setActive(request.getActive() != null ? request.getActive() : existProduct.getActive());
+        existProduct.setImageUrls(request.getImageUrls());
+        existProduct.setDescription(request.getDescription());
+        existProduct.setColor(request.getColor());
 
         Product saved = repo.save(existProduct);
         return toDTO(saved);

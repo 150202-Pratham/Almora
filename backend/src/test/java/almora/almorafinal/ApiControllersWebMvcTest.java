@@ -1,13 +1,17 @@
 package almora.almorafinal;
 
 import almora.almorafinal.Config.JwtService;
+import almora.almorafinal.Config.LoginRateLimiter;
 import almora.almorafinal.Controller.*;
 import almora.almorafinal.DTO.*;
 import almora.almorafinal.Entities.Order;
 import almora.almorafinal.Entities.User;
 import almora.almorafinal.Services.*;
+import almora.almorafinal.Entities.Address;
+import almora.almorafinal.Entities.Contact;
 import almora.almorafinal.common.exception.BadRequestException;
 import almora.almorafinal.common.exception.ConflictException;
+import almora.almorafinal.common.exception.RateLimitExceededException;
 import almora.almorafinal.common.exception.ResourceNotFoundException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -61,6 +65,8 @@ class ApiControllersWebMvcTest {
     @MockitoBean
     private ProductService productService;
     @MockitoBean
+    private ImageStorageService imageStorageService;
+    @MockitoBean
     private CartService cartService;
     @MockitoBean
     private OrderService orderService;
@@ -71,9 +77,13 @@ class ApiControllersWebMvcTest {
     @MockitoBean
     private StripeService stripeService;
     @MockitoBean
+    private RazorpayService razorpayService;
+    @MockitoBean
     private ContactService contactService;
     @MockitoBean
     private JwtService jwtService;
+    @MockitoBean
+    private LoginRateLimiter loginRateLimiter;
 
     @Test
     void registerSuccessDoesNotLeakPassword() throws Exception {
@@ -159,6 +169,56 @@ class ApiControllersWebMvcTest {
     }
 
     @Test
+    void razorpayCreateOrderUsesService() throws Exception {
+        when(razorpayService.createOrder(eq(42L), isNull(), isNull(), isNull()))
+                .thenReturn(Map.of("razorpayOrderId", "order_test123", "amount", 1500.0));
+
+        mockMvc.perform(post("/api/payment/razorpay/create-order")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"orderId\":42}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.razorpayOrderId").value("order_test123"));
+
+        verify(razorpayService).createOrder(42L, null, null, null);
+    }
+
+    @Test
+    void razorpayVerifySignatureValidatesBody() throws Exception {
+        mockMvc.perform(post("/api/payment/razorpay/verify-signature")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"razorpayOrderId\":\"\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.razorpayOrderId").exists())
+                .andExpect(jsonPath("$.errors.razorpayPaymentId").exists())
+                .andExpect(jsonPath("$.errors.razorpaySignature").exists());
+
+        when(razorpayService.verifyAndMarkPaid("order_test123", "pay_test456", "sig"))
+                .thenReturn(Map.of("verified", true, "status", "PAID"));
+
+        mockMvc.perform(post("/api/payment/razorpay/verify-signature")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"razorpayOrderId\":\"order_test123\",\"razorpayPaymentId\":\"pay_test456\",\"razorpaySignature\":\"sig\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.verified").value(true));
+    }
+
+    @Test
+    void razorpayWebhookPassesRawBodyAndSignatureHeader() throws Exception {
+        String body = "{\"event\":\"payment.captured\"}";
+        when(razorpayService.handleWebhook(body, "sig123"))
+                .thenReturn(Map.of("received", true));
+
+        mockMvc.perform(post("/api/payment/razorpay/webhook")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("X-Razorpay-Signature", "sig123")
+                        .content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.received").value(true));
+
+        verify(razorpayService).handleWebhook(body, "sig123");
+    }
+
+    @Test
     void placeOrderUsesOrderServiceAndReturns201() throws Exception {
         User user = new User("Alice", "alice@example.com", "hashed");
         user.setId(1L);
@@ -227,6 +287,121 @@ class ApiControllersWebMvcTest {
         assertEquals(1, pageable.getPageNumber());
         assertEquals(5, pageable.getPageSize());
         assertEquals(PageRequest.of(1, 5, Sort.by(Sort.Direction.DESC, "price")), pageable);
+    }
+
+    @Test
+    void productCreateValidatesBodyAndBindsRequestDto() throws Exception {
+        mockMvc.perform(post("/api/products")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.name").exists())
+                .andExpect(jsonPath("$.errors.category").exists())
+                .andExpect(jsonPath("$.errors.subCategory").exists())
+                .andExpect(jsonPath("$.errors.price").exists());
+
+        when(productService.addProduct(any(ProductRequest.class)))
+                .thenReturn(ProductDTO.builder().id(5L).name("Shirt").price(499.0).build());
+
+        mockMvc.perform(post("/api/products")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Shirt\",\"category\":\"MEN\",\"subCategory\":\"Shirt\",\"price\":499.0,\"stock\":3,\"id\":999,\"reviews\":[]}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(5))
+                .andExpect(jsonPath("$.name").value("Shirt"));
+
+        ArgumentCaptor<ProductRequest> captor = ArgumentCaptor.forClass(ProductRequest.class);
+        verify(productService).addProduct(captor.capture());
+        assertEquals("Shirt", captor.getValue().getName());
+        assertEquals(499.0, captor.getValue().getPrice());
+        assertEquals(3, captor.getValue().getStock());
+    }
+
+    @Test
+    void productUpdateValidatesBody() throws Exception {
+        mockMvc.perform(put("/api/products/5")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Shirt\",\"category\":\"MEN\",\"subCategory\":\"Shirt\",\"price\":-1,\"stock\":-2}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.price").exists())
+                .andExpect(jsonPath("$.errors.stock").exists());
+    }
+
+    @Test
+    void addressUsesRequestDtoAndReturnsDto() throws Exception {
+        mockMvc.perform(post("/api/addresses/user/5")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.fullName").exists())
+                .andExpect(jsonPath("$.errors.street").exists())
+                .andExpect(jsonPath("$.errors.postalCode").exists());
+
+        when(addressService.saveAddress(eq(5L), any(Address.class)))
+                .thenReturn(AddressDTO.builder().id(9L).userId(5L).fullName("Alice").build());
+
+        mockMvc.perform(post("/api/addresses/user/5")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fullName\":\"Alice\",\"phoneNumber\":\"123\",\"street\":\"Main St\",\"city\":\"Pune\",\"state\":\"MH\",\"postalCode\":\"411001\",\"user\":{\"id\":1}}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.addressId").value(9));
+
+        ArgumentCaptor<Address> captor = ArgumentCaptor.forClass(Address.class);
+        verify(addressService).saveAddress(eq(5L), captor.capture());
+        assertEquals("Alice", captor.getValue().getFullName());
+        assertNull(captor.getValue().getUser());
+    }
+
+    @Test
+    void contactValidatesBodyAndReturnsDto() throws Exception {
+        mockMvc.perform(post("/api/contact")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"\",\"email\":\"bad\",\"subject\":\"\",\"message\":\"\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.name").exists())
+                .andExpect(jsonPath("$.errors.email").exists())
+                .andExpect(jsonPath("$.errors.subject").exists())
+                .andExpect(jsonPath("$.errors.message").exists());
+
+        Contact saved = new Contact();
+        saved.setId(11L);
+        saved.setName("Alice");
+        saved.setEmail("alice@example.com");
+        saved.setSubject("Hi");
+        saved.setMessage("Hello");
+        when(contactService.saveContact(any(Contact.class))).thenReturn(saved);
+
+        mockMvc.perform(post("/api/contact")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Alice\",\"email\":\"alice@example.com\",\"subject\":\"Hi\",\"message\":\"Hello\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(11))
+                .andExpect(jsonPath("$.status").value("new"))
+                .andExpect(jsonPath("$.email").value("alice@example.com"));
+    }
+
+    @Test
+    void loginFailureAndRateLimitUseAdviceShape() throws Exception {
+        when(userService.findByEmail("alice@example.com")).thenReturn(Optional.empty());
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"alice@example.com\",\"password\":\"wrong123\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.error").value("Invalid email or password"))
+                .andExpect(jsonPath("$.timestamp").exists());
+
+        doThrow(new RateLimitExceededException("Too many login attempts. Try again later."))
+                .when(loginRateLimiter).checkAllowed(anyString());
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"alice@example.com\",\"password\":\"wrong123\"}"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.status").value(429))
+                .andExpect(jsonPath("$.message").value("Too many login attempts. Try again later."))
+                .andExpect(jsonPath("$.timestamp").exists());
     }
 
     @Test

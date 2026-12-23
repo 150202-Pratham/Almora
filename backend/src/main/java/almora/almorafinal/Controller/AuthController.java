@@ -1,12 +1,15 @@
 package almora.almorafinal.Controller;
 
 import almora.almorafinal.Config.JwtService;
+import almora.almorafinal.Config.LoginRateLimiter;
 import almora.almorafinal.Entities.User;
 import almora.almorafinal.Services.UserService;
+import almora.almorafinal.common.exception.BadRequestException;
+import almora.almorafinal.common.exception.UnauthorizedException;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -19,6 +22,7 @@ public class AuthController {
 
     private final UserService userService;
     private final JwtService jwtService;
+    private final LoginRateLimiter loginRateLimiter;
 
     public record LoginRequest(
             @Email(message = "Invalid email format") @NotBlank(message = "Email is required") String email,
@@ -29,23 +33,24 @@ public class AuthController {
             @Email(message = "Invalid email format") @NotBlank(message = "Email is required") String email
     ) {}
 
-    public AuthController(UserService userService, JwtService jwtService) {
+    public AuthController(UserService userService, JwtService jwtService, LoginRateLimiter loginRateLimiter) {
         this.userService = userService;
         this.jwtService = jwtService;
+        this.loginRateLimiter = loginRateLimiter;
     }
 
     @PostMapping("/login")
-    public ResponseEntity<?> login(@Valid @RequestBody LoginRequest req) {
+    public ResponseEntity<Map<String, Object>> login(@Valid @RequestBody LoginRequest req,
+                                                     HttpServletRequest httpRequest) {
+        String rateLimitKey = httpRequest.getRemoteAddr() + "|" + req.email().trim().toLowerCase();
+        loginRateLimiter.checkAllowed(rateLimitKey);
+
         Optional<User> userOpt = userService.findByEmail(req.email());
         if (userOpt.isEmpty() || !userService.checkPassword(userOpt.get(), req.password())) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                    .body(Map.of(
-                            "status", 401,
-                            "error", "Invalid email or password",
-                            "message", "Invalid email or password"
-                    ));
+            throw new UnauthorizedException("Invalid email or password");
         }
 
+        loginRateLimiter.reset(rateLimitKey);
         User user = userOpt.get();
         return ResponseEntity.ok(Map.of(
                 "message", "Login successful",
@@ -56,14 +61,10 @@ public class AuthController {
     }
 
     @PostMapping("/resetPassword")
-    public ResponseEntity<?> resetPassword(@Valid @RequestBody ResetPasswordRequest req) {
+    public ResponseEntity<Map<String, Object>> resetPassword(@Valid @RequestBody ResetPasswordRequest req) {
         Optional<User> userOpt = userService.findByEmail(req.email());
         if (userOpt.isEmpty()) {
-            return ResponseEntity.badRequest().body(Map.of(
-                    "status", 400,
-                    "error", "Email not found",
-                    "message", "Email not found"
-            ));
+            throw new BadRequestException("Email not found");
         }
 
         return ResponseEntity.ok(Map.of(
@@ -73,15 +74,11 @@ public class AuthController {
     }
 
     @GetMapping("/verify-email")
-    public ResponseEntity<?> verifyEmail(@RequestParam String token) {
+    public ResponseEntity<Map<String, Object>> verifyEmail(@RequestParam String token) {
         boolean success = userService.verifyUser(token);
-        if (success) {
-            return ResponseEntity.ok(Map.of("message", "Email verified successfully"));
+        if (!success) {
+            throw new BadRequestException("Invalid or expired token");
         }
-        return ResponseEntity.badRequest().body(Map.of(
-                "status", 400,
-                "error", "Invalid or expired token",
-                "message", "Invalid or expired token"
-        ));
+        return ResponseEntity.ok(Map.of("message", "Email verified successfully"));
     }
 }

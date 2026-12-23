@@ -1,16 +1,18 @@
 package almora.almorafinal;
 
 import almora.almorafinal.Config.JwtService;
+import almora.almorafinal.Config.LoginRateLimiter;
 import almora.almorafinal.Config.SecurityConfig;
 import almora.almorafinal.Controller.AuthController;
 import almora.almorafinal.Controller.OrderController;
 import almora.almorafinal.Controller.ProductController;
 import almora.almorafinal.DTO.OrderDTO;
 import almora.almorafinal.DTO.ProductDTO;
+import almora.almorafinal.DTO.ProductRequest;
 import almora.almorafinal.DTO.UserDTO;
 import almora.almorafinal.Entities.Order;
-import almora.almorafinal.Entities.Product;
 import almora.almorafinal.Entities.User;
+import almora.almorafinal.Services.ImageStorageService;
 import almora.almorafinal.Services.OrderService;
 import almora.almorafinal.Services.ProductService;
 import almora.almorafinal.Services.UserService;
@@ -46,9 +48,13 @@ class SecurityRulesTest {
     @MockitoBean
     private ProductService productService;
     @MockitoBean
+    private ImageStorageService imageStorageService;
+    @MockitoBean
     private OrderService orderService;
     @MockitoBean
     private UserService userService;
+    @MockitoBean
+    private LoginRateLimiter loginRateLimiter;
 
     private User userWithRole(User.Role role) {
         User user = new User("Test", "test@example.com", "hashed");
@@ -64,7 +70,7 @@ class SecurityRulesTest {
     @Test
     void productWriteRequiresAdmin() throws Exception {
         String body = "{\"name\":\"Shirt\",\"category\":\"MEN\",\"subCategory\":\"Shirt\",\"price\":100.0,\"stock\":5}";
-        when(productService.addProduct(any(Product.class)))
+        when(productService.addProduct(any(ProductRequest.class)))
                 .thenReturn(ProductDTO.builder().id(1L).name("Shirt").build());
 
         mockMvc.perform(post("/api/products").contentType(MediaType.APPLICATION_JSON).content(body))

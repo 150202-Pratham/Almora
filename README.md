@@ -1,788 +1,360 @@
-# 🚀 Almora 2.0 – Production-Grade Scalable Fashion E-Commerce Platform
+# Almora
 
-<div align="center">
+Almora is a full-stack fashion e-commerce web app. Customers can browse and search products, add items to a cart, place orders, and leave reviews. Admins can manage products and order status.
 
-![Java](https://img.shields.io/badge/Java-21-orange?style=for-the-badge&logo=openjdk)
-![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.x-6DB33F?style=for-the-badge&logo=springboot)
-![React](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react)
-![Vite](https://img.shields.io/badge/Vite-7-646CFF?style=for-the-badge&logo=vite)
-![MySQL](https://img.shields.io/badge/MySQL-8.0-4479A1?style=for-the-badge&logo=mysql)
-![JWT](https://img.shields.io/badge/JWT-Authentication-red?style=for-the-badge)
-![Status](https://img.shields.io/badge/Status-Active-success?style=for-the-badge)
+The project is a learning project built like a small production system: layered backend, JWT auth, input validation, database indexes, transactional order logic, and tests.
 
-### **Building a Production-Ready Scalable Commerce Platform using Modern Backend Engineering Principles**
+## Tech stack
 
----
+| Layer | Tools |
+|---|---|
+| Backend | Java 17+ (tested on JDK 24), Spring Boot 3.5.7, Spring Web, Spring Data JPA / Hibernate, Spring Security, Spring Validation, Spring Mail, Spring Data Redis (optional cache), Actuator |
+| Auth | JWT (jjwt 0.12.6, HS256), BCrypt password hashing |
+| Database | MySQL 8 |
+| Payments | Stripe (existing checkout path), Razorpay Java SDK 1.4.10 (TEST mode, backend endpoints) |
+| Storage | S3-compatible object storage via MinIO Java client 8.6.0 (local MinIO, Cloudflare R2, AWS S3) for product images |
+| API docs | springdoc-openapi (Swagger UI) |
+| Frontend | React 19, Vite 7, React Router 7, Axios, Tailwind CSS 3, Stripe React SDK |
+| Tests | JUnit 5, Mockito, MockMvc (Spring Boot Test) |
 
-**Almora is a full-stack fashion e-commerce platform developed to explore real-world backend engineering, scalable system architecture, and production-ready software development practices.**
+## Features
 
-</div>
+### Customer
+- Register, log in, email verification token, profile and password update.
+- Product list with paging, sorting, search, and filters (category, subcategory, brand, color, price range).
+- Product details with rating and reviews; add review.
+- Cart: view, add, update quantity, remove, clear.
+- Place order from the cart; view order history and order details; cancel an order before it ships.
+- Stripe card checkout in the React frontend.
+- Contact form endpoint.
 
----
+### Admin
+- Create, update, and delete products (ADMIN role).
+- Upload product images to S3-compatible storage (ADMIN role): `POST /api/products/images` (multipart `file`), returns `{"url": ...}`.
+- View all orders and change order status (ADMIN role).
+- Order status follows a fixed lifecycle: `PENDING` -> `PAID` -> `SHIPPED` -> `DELIVERED`, or `CANCELLED` before shipment. A cancel restores product stock once.
 
-# 📖 Table of Contents
+### Security and hardening
+- Stateless API: login returns a signed JWT with user id, email, and role.
+- `USER` / `ADMIN` roles. Product writes and `/api/orders/admin/**` require `ADMIN`.
+- BCrypt password hashing.
+- Request DTOs with Bean Validation on product, address, contact, auth, and order bodies.
+- One JSON error format for all errors: `{ "status", "error", "message", "timestamp", "errors"? }`.
+- Login rate limit: 5 failed attempts per IP + email per 60 seconds, then `429`.
+- CORS limited to configured frontend origins.
+- Secrets come from environment variables (`.env` is git-ignored).
 
-- Project Overview
-- Problem Statement
-- Vision
-- Objectives
-- Features
-- Technology Stack
-- System Architecture
-- Project Structure
-- Frontend
-- Backend
-- Authentication
-- Database Design
-- API Overview
-- Backend Engineering Journey
-- Performance Optimizations
-- Scalability Roadmap
-- Future Architecture
-- Installation
-- Running Locally
-- Deployment
-- Future Scope
-- Sprint Progress
-- Contributing
-- License
+### Database and order logic
+- Indexes on `products` for category, category + subcategory, price, brand, and active flag.
+- Stock decrement is one conditional `UPDATE ... WHERE stock >= :quantity` inside a `@Transactional` order placement, so two orders cannot oversell the last item.
+- Razorpay TEST-mode endpoints: create order, verify checkout signature, and signed webhook. A unique `razorpay_payment_id` plus a status check make repeated verify/webhook calls safe.
 
----
-
-# 📚 Project Overview
-
-Almora is a modern fashion-focused e-commerce platform that enables customers to browse products, manage shopping carts, place orders, submit reviews, and securely authenticate using JWT-based authentication.
-
-Unlike traditional college CRUD projects, Almora is being transformed into a **production-grade backend engineering project** where every enhancement is introduced to solve a real architectural problem.
-
-The project emphasizes:
-
-- Clean Architecture
-- Layered Design
-- Backend Engineering
-- API Design
-- Performance Optimization
-- Scalability
-- Object Storage
-- Distributed Systems
-- Production Deployment
-
----
-
-# ❗ Problem Statement
-
-Traditional e-commerce applications often begin with simple CRUD implementations that work well for small datasets but struggle as user traffic and product catalogs grow. Fetching large datasets, inefficient database queries, lack of caching, synchronous processing, and monolithic architectures eventually become major performance bottlenecks.
-
-Almora addresses these challenges by progressively introducing production-ready backend engineering concepts such as pagination, dynamic query generation, Redis caching, asynchronous processing, object storage, and horizontal scalability.
-
----
-
-# 🎯 Vision
-
-The goal of Almora is **not** to build another shopping website.
-
-The vision is to understand how real commerce platforms evolve from simple monolithic applications into scalable production systems capable of serving thousands of concurrent users.
-
----
-
-# 🎯 Objectives
-
-- Build a modern full-stack commerce platform.
-- Learn production backend engineering.
-- Design scalable REST APIs.
-- Optimize database interactions.
-- Implement clean software architecture.
-- Explore distributed system concepts.
-- Deploy production-ready applications.
-
----
-
-# ✨ Features
-
-## Customer Features
-
-- User Registration
-- User Login
-- JWT Authentication
-- Product Browsing
-- Product Search
-- Product Filtering
-- Product Reviews
-- Product Ratings
-- Shopping Cart
-- Place Orders
-- Contact Module
-
----
-
-## Admin Features
-
-- Add Products
-- Update Products
-- Delete Products
-- Manage Inventory
-- Manage Orders
-- Review Management
-
----
-
-## Security Features
-
-- JWT Authentication
-- Password Encryption
-- Protected APIs
-- Role Based Authorization
-
----
-
-# 💻 Technology Stack
-
-## Frontend
-
-- React
-- Vite
-- JavaScript
-- Tailwind CSS
-- Axios
-- React Router
-
----
-
-## Backend
-
-- Java 21
-- Spring Boot
-- Spring Security
-- Spring Data JPA
-- Hibernate
-- JWT
-- Lombok
-- Validation API
-
----
-
-## Database
-
-- MySQL
-
----
-
-## API Documentation
-
-- Swagger / OpenAPI
-
----
-
-## Payment
-
-- Stripe
-
----
-
-## Future Technologies
-
-- Redis
-- RabbitMQ
-- MinIO
-- Docker
-- Docker Compose
-- Nginx
-- Prometheus
-- Grafana
-- Kubernetes
-
----
-
-# 🏗 Current System Architecture
+## Architecture and flow
 
 ```
-                  React + Vite
-
-                        │
-
-                 REST API Calls
-
-                        │
-
-                  Spring Boot
-
-                        │
-
-──────────────────────────────────────────
-
-Controllers
-
-↓
-
-Services
-
-↓
-
-Repositories
-
-↓
-
-Spring Data JPA
-
-↓
-
-MySQL Database
+React (Vite)  --axios, Bearer token-->  Spring Security filter chain (CORS, JWT filter)
+                                              |
+                                              v
+                                        Controller (validation, DTOs)
+                                              |
+                                              v
+                                        Service (@Transactional, rules)
+                                              |
+                                              v
+                                        Repository (Spring Data JPA, @Query)
+                                              |
+                                              v
+                                        MySQL 8  (Redis cache is optional)
 ```
 
----
-
-# 🚀 Target Production Architecture
+Example order flow:
 
 ```
-                      React
-
-                        │
-
-                     Nginx
-
-                        │
-
-      ┌─────────────────┼──────────────────┐
-
-      │                 │                  │
-
- Backend #1       Backend #2       Backend #3
-
-      │                 │                  │
-
-      └─────────────────┼──────────────────┘
-
-                        │
-
-──────────────────────────────────────────
-
-Authentication Module
-
-Catalog Module
-
-Cart Module
-
-Order Module
-
-Review Module
-
-Payment Module
-
-Notification Module
-
-Storage Module
-
-──────────────────────────────────────────
-
-Redis
-
-RabbitMQ
-
-MinIO
-
-MySQL
-
-Docker
+POST /api/orders/place
+  -> validate request
+  -> for each cart item: UPDATE products SET stock = stock - q WHERE id = ? AND stock >= q
+     (0 rows -> 400 "Insufficient stock", transaction rolls back)
+  -> save order + items, clear cart, send email
+  -> return 201 with order id, status PENDING, total
 ```
 
----
-
-# 📂 Project Structure
+Project structure:
 
 ```
-Almora
-
-├── frontend
-
-│   ├── src
-
-│   ├── assets
-
-│   ├── components
-
-│   ├── pages
-
-│   ├── services
-
-│   └── utils
-
-│
-
-└── backend
-
-    ├── Config
-
-    ├── Controller
-
-    ├── DTO
-
-    ├── Entities
-
-    ├── Repository
-
-    ├── Security
-
-    ├── Services
-
-    ├── Specification
-
-    ├── Swagger
-
-    └── Utils
+backend/
+  src/main/java/almora/almorafinal/
+    Config/        SecurityConfig, JwtService, JwtAuthFilter, CorsConfig, LoginRateLimiter, RedisConfig
+    Controller/    REST controllers
+    DTO/           request and response DTOs
+    Entities/      JPA entities
+    Repository/    Spring Data repositories
+    Services/      business logic
+    specification/ product filter specification
+    common/        GlobalExceptionHandler, custom exceptions, validation helpers
+frontend/
+  src/api/         axios client, auth, cart, order, payment services
+  src/components/  shared UI
+  src/context/     auth, cart, theme
+  src/pages/       route pages
+docs/
+  PROJECT_NOTES.md  per-task notes: changes, test steps, interview answers, limits
+  01-audit.md       initial audit
 ```
 
----
-
-# 🎨 Frontend
-
-The frontend is developed using React and Vite to provide a responsive and interactive shopping experience.
-
-### Features
-
-- Responsive UI
-- Product Listing
-- Product Details
-- Authentication Pages
-- Shopping Cart
-- Checkout
-- Contact Page
-- Order Pages
-
----
-
-# ⚙ Backend
-
-The backend follows a layered architecture.
-
-```
-Client
-
-↓
-
-Controller
-
-↓
-
-Service
-
-↓
-
-Repository
-
-↓
-
-Database
-```
-
-### Responsibilities
-
-### Controller
-
-Handles REST APIs.
-
-### Service
-
-Contains business logic.
-
-### Repository
-
-Communicates with MySQL.
-
-### DTO
-
-Transfers data securely.
-
-### Entity
-
-Represents database tables.
-
----
-
-# 🔐 Authentication
-
-The application uses JWT authentication.
-
-Flow
-
-```
-User Login
-
-↓
-
-Spring Security
-
-↓
-
-JWT Token Generated
-
-↓
-
-Client Stores Token
-
-↓
-
-Authorization Header
-
-↓
-
-Protected APIs
-```
-
----
-
-# 🗄 Database
-
-Current entities include
-
-- User
-- Product
-- Review
-- Cart
-- Order
-- Contact
-
-Future
-
-- Inventory
-- Coupons
-- Wishlist
-- Notifications
-
----
-
-# 🌐 API Overview
-
-### Authentication
-
-- Login
-- Register
-
-### Products
-
-- Get Products
-- Get Product
-- Add Product
-- Update Product
-- Delete Product
-- Search Products
-- Category Filter
-- Dynamic Filtering
-
-### Reviews
-
-- Add Review
-- Fetch Reviews
-
-### Cart
-
-- Add Item
-- Remove Item
-
-### Orders
-
-- Place Order
-- View Orders
-
----
-
-# 🚀 Backend Engineering Journey
-
-This repository is maintained as an engineering journey rather than a completed project.
-
-Every improvement solves a production problem.
-
----
-
-## Sprint 0
-
-### Architecture Audit
-
-Completed
-
-- Backend Review
-- Service Layer Review
-- Repository Review
-- Entity Review
-- Scalability Analysis
-- Architecture Planning
-
----
-
-## Sprint 1
-
-### Performance Engineering
-
-Completed
-
-- Server-side Pagination
-- Dynamic Query Engine
-- JPA Specifications
-- ProductFilterRequest
-- Category Filter
-- Brand Filter
-- Color Filter
-- Price Range Filter
-- Keyword Search
-
-Upcoming
-
-- DTO Projection
-- Global Exception Handling
-- Logging
-- Benchmarking
-
----
-
-# 📈 Performance Optimizations
-
-Implemented
-
-✅ Pagination
-
-In Progress
-
-- Dynamic Query Engine
-
-Upcoming
-
-- DTO Projection
-- Redis Cache
-- Query Optimization
-
----
-
-# 📚 Dynamic Query Engine
-
-Instead of creating multiple repository methods
-
-```
-findByCategory()
-
-findByCategoryAndBrand()
-
-findByCategoryAndColor()
+## API list
+
+Base URL locally: `http://localhost:8081`. All responses are JSON. Errors use one shape: `{status, error, message, timestamp, errors?}`.
+
+"Public" means no token is required at the HTTP layer. Several older endpoints still identify the user with an `email` query parameter or body field, not with the token. Do not treat that as production-grade authorization.
+
+### Auth - `/api/auth` (public)
+| Method | Path | Body / query | Notes |
+|---|---|---|---|
+| POST | `/login` | `{email, password}` | Returns `token`, `tokenType: "Bearer"`, `user`. Wrong password -> `401`; 6th failed try in 60s -> `429`. |
+| POST | `/resetPassword` | `{email}` | Returns a generic message. |
+| GET | `/verify-email` | `?token=...` | Verifies a registration token. |
+
+### Users - `/api/users`
+| Method | Path | Body / query | Auth |
+|---|---|---|---|
+| POST | `/register` | `{name, email, password}` (password >= 6 chars) | Public |
+| GET | `/byEmail` | `?email=` | Public |
+| PUT | `/{id}` | `{name, email, phone, password}` | Public (no token check) |
+| PUT | `/{id}/password` | `{currentPassword, newPassword}` | Public (no token check) |
+
+### Products - `/api/products`
+| Method | Path | Body / query | Auth |
+|---|---|---|---|
+| GET | `/` | `page`, `size`, `sort` (`field,asc\|desc`), `search` (alias `keyword`), `category` (`MEN`/`WOMEN`), `subCategory`, `brand`, `color`, `minPrice`, `maxPrice` | Public |
+| GET | `/{id}` | - | Public |
+| POST | `/` | `ProductRequest`: `name`, `category`, `subCategory`, `price`, `stock`, `description`, `imageUrls`, optional `brand`, `color`, `sizes`, `active` | ADMIN |
+| PUT | `/{id}` | `ProductRequest` | ADMIN |
+| DELETE | `/{id}` | - | ADMIN |
+| POST | `/images` | multipart `file` (JPEG/PNG/WebP, max 5 MB) | ADMIN; returns `{"url": ...}` with `201` |
+
+Product list returns a page object: `content`, `page`, `size`, `totalElements`, `totalPages`, `first`, `last`.
+
+### Reviews - `/api/reviews`
+| Method | Path | Body / query | Auth |
+|---|---|---|---|
+| POST | `/addReview` | review body (`ReviewCreateRequest`) | Public |
+| GET | `/product/{productId}` | - | Public |
+| GET | `/product/{productId}/summary` | - | Public |
+
+### Cart - `/api/cart`
+| Method | Path | Query | Auth |
+|---|---|---|---|
+| GET | `/` | `email` | Public |
+| POST | `/add` | `email`, `productId`, `quantity` (>= 1) | Public |
+| PUT | `/update` | `email`, `productId`, `quantity` | Public |
+| DELETE | `/remove` | `email`, `productId` | Public |
+| DELETE | `/clear` | `email` | Public |
+
+### Addresses - `/api/addresses`
+| Method | Path | Body | Auth |
+|---|---|---|---|
+| POST | `/user/{userId}` | `AddressRequest` | Public |
+| GET | `/user/{userId}` | - | Public |
+| DELETE | `/{addressId}` | - | Public |
+
+### Orders - `/api/orders`
+| Method | Path | Body / query | Auth |
+|---|---|---|---|
+| POST | `/place` | `{email, shippingAddress, paymentMethod, paymentIntentId?}` | Public |
+| GET | `/history` | `?email=` | Public |
+| GET | `/get/{id}` | `?email=` | Public |
+| PUT | `/{id}/status` | `?status=CANCELLED&email=` | Customer cancel only |
+| GET | `/admin/all` | - | ADMIN |
+| PUT | `/admin/{id}/status` | `?status=` | ADMIN; follows allowed transitions |
+
+### Payments - `/api/payment`
+| Method | Path | Body | Auth |
+|---|---|---|---|
+| POST | `/create-intent` | `{amount, currency}` | Public (Stripe) |
+| GET | `/verify/{paymentIntentId}` | - | Public (Stripe) |
+| POST | `/razorpay/create-order` | `{orderId}` or `{amount, currency, receipt}` | Public (Razorpay TEST mode) |
+| POST | `/razorpay/verify-signature` | `{razorpayOrderId, razorpayPaymentId, razorpaySignature}` | Public; HMAC checked |
+| POST | `/razorpay/webhook` | raw JSON body + `X-Razorpay-Signature` header | Public; signature checked |
+
+### Contact and health
+| Method | Path | Body | Auth |
+|---|---|---|---|
+| POST | `/api/contact` | `{name, email, phone?, subject, message}` | Public |
+| GET | `/actuator/health` | - | Public |
+
+Swagger UI: `http://localhost:8081/swagger-ui/index.html` (OpenAPI JSON at `/v3/api-docs`).
+
+## Environment setup
+
+The backend reads `backend/.env` automatically (`spring.config.import=optional:file:.env[.properties]`). Copy `backend/.env.example` to `backend/.env` and fill the values. Do not commit `.env`.
+
+### Backend variables
+| Variable | Required | Default | Meaning |
+|---|---|---|---|
+| `DB_URL` | Yes | - | JDBC URL, e.g. `jdbc:mysql://localhost:3306/almora` |
+| `DB_USERNAME` | Yes | - | MySQL user |
+| `DB_PASSWORD` | Yes | - | MySQL password |
+| `JWT_SECRET` | Yes | - | Signing secret, at least 32 characters. App fails at startup if missing or short. |
+| `JWT_EXPIRATION_MS` | No | `86400000` | Token lifetime (24 hours) |
+| `SERVER_PORT` | No | `8081` | Backend port |
+| `JPA_DDL_AUTO` | No | `update` | Hibernate schema mode |
+| `CORS_ALLOWED_ORIGINS` | No | `http://localhost:3000,http://localhost:5173` | Comma-separated frontend origins |
+| `FRONTEND_URL` | No | `http://localhost:3000` | Used in email links |
+| `CONTACT_EMAIL` | No | `support@almorafashion.com` | Contact inbox |
+| `MAIL_HOST` / `MAIL_PORT` / `MAIL_USERNAME` / `MAIL_PASSWORD` | No | Gmail SMTP defaults with empty user/pass | Verification and order emails |
+| `STRIPE_SECRET_KEY` / `STRIPE_PUBLIC_KEY` | No | empty | Stripe test keys |
+| `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` / `RAZORPAY_WEBHOOK_SECRET` | No | empty | Razorpay TEST-mode keys and webhook secret |
+| `S3_ENDPOINT` / `S3_ACCESS_KEY` / `S3_SECRET_KEY` / `S3_BUCKET` / `S3_PUBLIC_URL` / `S3_REGION` | No | empty / `almora-products` / empty / `us-east-1` | S3-compatible object storage for product images. Leave blank to disable uploads. |
+| `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` | No | `localhost` / `6379` / empty | Optional cache |
+| `JPA_SHOW_SQL` / `HIBERNATE_SQL_LOG` | No | `false` / `WARN` | SQL logging |
+
+### Frontend variables (`frontend/.env`)
+| Variable | Meaning |
+|---|---|
+| `VITE_API_URL` | Backend API base, e.g. `http://localhost:8081/api`. Defaults to that value if unset. |
+| `VITE_STRIPE_PUBLISHABLE_KEY` | Stripe publishable test key for the checkout page |
+
+## Run locally
+
+Prerequisites: JDK 17 or newer, MySQL 8, Node.js 20+ (or a current LTS), npm.
+
+**1. Database**
+
+```sql
+CREATE DATABASE almora;
 ```
 
-Spring JPA Specifications are used to dynamically generate SQL queries.
-
-Supported Filters
-
-- Category
-- Brand
-- Color
-- Price Range
-- Keyword Search
-
-This allows a single endpoint to support multiple combinations of filters.
-
-Example
-
-```
-GET /products?page=0
-&size=20
-&category=MEN
-&brand=Nike
-&minPrice=1000
-&maxPrice=5000
-&keyword=shirt
-```
-
----
-
-# ⚡ Performance Improvements
-
-## Pagination
-
-Previously
-
-```
-SELECT * FROM products;
-```
-
-Now
-
-```
-SELECT *
-FROM products
-LIMIT 20 OFFSET 0;
-```
-
-Benefits
-
-- Reduced Memory Usage
-- Faster Response
-- Lower Database Load
-- Better Scalability
-
----
-
-# 🚀 Scalability Roadmap
-
-| Feature | Status |
-|----------|--------|
-| Layered Architecture | ✅ |
-| DTO Pattern | ✅ |
-| JWT Authentication | ✅ |
-| Pagination | ✅ |
-| Dynamic Query Engine | 🚧 |
-| Sorting | ⏳ |
-| DTO Projection | ⏳ |
-| Global Exception Handling | ⏳ |
-| Logging | ⏳ |
-| Redis | ⏳ |
-| Cache Invalidation | ⏳ |
-| RabbitMQ | ⏳ |
-| MinIO | ⏳ |
-| Docker | ⏳ |
-| Nginx | ⏳ |
-| Horizontal Scaling | ⏳ |
-| Monitoring | ⏳ |
-| Cloud Deployment | ⏳ |
-
----
-
-# 📊 Engineering Principles
-
-This project follows
-
-- Clean Architecture
-- SOLID Principles
-- Separation of Concerns
-- Performance First
-- Incremental Scalability
-- Production Ready APIs
-- Backend Engineering Practices
-
----
-
-# 🛠 Installation
-
-## Backend
+**2. Backend**
 
 ```bash
-git clone <repository>
-
 cd backend
-
-mvn clean install
-
-mvn spring-boot:run
+cp .env.example .env
+# edit .env: DB_URL, DB_USERNAME, DB_PASSWORD, JWT_SECRET (32+ chars)
+./mvnw spring-boot:run
 ```
 
----
+On JDK 23 and newer, Lombok needs this flag: `./mvnw -Dmaven.compiler.proc=full spring-boot:run`. On Windows use `mvnw.cmd`.
 
-## Frontend
+Hibernate creates or updates tables and product indexes on startup (`JPA_DDL_AUTO=update`). Check `GET http://localhost:8081/actuator/health`.
+
+**3. Make an admin**
+
+Register a user through the API or the app, then run this in MySQL and log in again:
+
+```sql
+UPDATE users SET role = 'ADMIN' WHERE email = 'you@example.com';
+```
+
+The role is inside the JWT, so an old token keeps the old role until the user logs in again. There is no self-promotion endpoint.
+
+**4. Frontend**
 
 ```bash
 cd frontend
-
 npm install
-
 npm run dev
 ```
 
----
+Open the printed URL (Vite default is `http://localhost:5173`, which is allowed by the default CORS list).
 
-# 📌 Environment Variables
+**5. Tests**
 
-```
-JWT_SECRET=
-
-DATABASE_URL=
-
-DATABASE_USERNAME=
-
-DATABASE_PASSWORD=
-
-STRIPE_SECRET_KEY=
+```bash
+cd backend
+./mvnw -Dmaven.compiler.proc=full -Dtest=OrderServiceTest,RazorpayServiceTest,ApiControllersWebMvcTest,SecurityRulesTest,UserServiceTest,LoginRateLimiterTest,ImageStorageServiceTest test
 ```
 
----
+55 tests pass in this focused suite. Drop the `-Dmaven.compiler.proc=full` flag on JDK 17-22.
 
-# 🚀 Future Scope
+## Screenshots
 
-- Redis Caching
-- RabbitMQ
-- MinIO Object Storage
-- Docker Compose
-- Horizontal Scaling
-- Nginx Load Balancer
-- Recommendation Engine
-- Wishlist
-- Coupons
-- Inventory Reservation
-- Admin Analytics Dashboard
-- Monitoring
-- Cloud Deployment
+Placeholders - add the image files before publishing this README.
 
----
-
-# 📈 Repository Roadmap
+| Screen | File to add |
+|---|---|
+| Home | `docs/screenshots/home.png` |
+| Product listing with filters | `docs/screenshots/products.png` |
+| Product details and reviews | `docs/screenshots/product-details.png` |
+| Cart | `docs/screenshots/cart.png` |
+| Checkout | `docs/screenshots/checkout.png` |
+| Orders | `docs/screenshots/orders.png` |
 
 ```
-Architecture Audit
-
-↓
-
-Performance Engineering
-
-↓
-
-Redis
-
-↓
-
-RabbitMQ
-
-↓
-
-MinIO
-
-↓
-
-Docker
-
-↓
-
-Horizontal Scaling
-
-↓
-
-Nginx
-
-↓
-
-Production Deployment
+![Home](docs/screenshots/home.png)
+![Products](docs/screenshots/products.png)
 ```
 
----
+## Live demo
 
-# 🤝 Contributing
+Placeholder - replace with real links after deployment.
 
-Contributions are welcome.
+- Frontend: `https://your-frontend.example.com`
+- Backend health: `https://your-backend.example.com/actuator/health`
+- Swagger UI: `https://your-backend.example.com/swagger-ui/index.html`
 
-Feel free to open issues or submit pull requests for improvements.
+Test-mode login for reviewers: add a demo user here after deployment. Never put an admin password in the README.
 
----
+## Deployment checklist (free tiers)
 
-# 📜 License
+Use test keys only. Set secrets in the host dashboard, not in the repository. Do not upload `.env`.
 
-This project is licensed under the MIT License.
+### 1. Database - Aiven or Railway MySQL
+- [ ] Create a MySQL service (Aiven free plan or Railway MySQL).
+- [ ] Copy host, port, database name, user, and password.
+- [ ] Build `DB_URL`. Example: `jdbc:mysql://<host>:<port>/<database>?sslMode=REQUIRED`. On Aiven the default database is `defaultdb`; on Railway it is `railway`.
+- [ ] If the provider has an IP allowlist or firewall, allow the backend host, or use its public endpoint with TLS.
+- [ ] Keep `JPA_DDL_AUTO=update` for the first deploy so Hibernate creates tables and indexes. After the schema is stable, you can switch to `validate`.
+- [ ] After deploy: register a user, run `UPDATE users SET role = 'ADMIN' WHERE email = '...';` in the provider console, then log in again.
 
----
+### 2. Backend - Render or Railway
+- [ ] Create a Web Service from this repository. Root directory: `backend`.
+- [ ] Build command: `./mvnw -DskipTests package` (or `mvn -DskipTests package`). Or use `backend/Dockerfile` (multi-stage) for Render/Railway.
+- [ ] Start command: `java -jar target/AlmoraFinal-0.0.1-SNAPSHOT.jar`.
+- [ ] Set env vars: `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET` (32+ chars), `CORS_ALLOWED_ORIGINS=https://<frontend-domain>`, `FRONTEND_URL=https://<frontend-domain>`.
+- [ ] Port: the app reads `SERVER_PORT`. If the host assigns a port through `PORT`, set `SERVER_PORT` to the same value.
+- [ ] Optional: add `MAIL_*`, `STRIPE_SECRET_KEY`, and `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` / `RAZORPAY_WEBHOOK_SECRET` (TEST mode).
+- [ ] Health check path: `/actuator/health`.
+- [ ] Note: free instances sleep after a period of inactivity, so the first request after a pause is slow.
+- [ ] Check `GET https://<backend>/api/products?page=0&size=2` returns products.
 
-# ⭐ Acknowledgements
+### 3. Frontend - Vercel or Netlify
+- [ ] Import the repository. Root directory: `frontend`.
+- [ ] Build command: `npm run build`. Output directory: `dist`.
+- [ ] Env vars: `VITE_API_URL=https://<backend>/api`, `VITE_STRIPE_PUBLISHABLE_KEY=pk_test_...`.
+- [ ] Add a single-page-app rewrite so React Router routes work on refresh:
+  - Vercel: rewrite all paths to `/index.html`.
+  - Netlify: add a `_redirects` file with `/* /index.html 200`.
+- [ ] Set the backend `CORS_ALLOWED_ORIGINS` and `FRONTEND_URL` to the final frontend URL, then redeploy the backend.
+- [ ] Optional: set the Razorpay dashboard webhook URL to `https://<backend>/api/payment/razorpay/webhook` with the matching secret.
 
-This repository is being developed as a backend engineering journey to understand how production-grade commerce platforms evolve over time.
+### 4. Final checks
+- [ ] Open the frontend URL, register, log in, browse products, and add to cart.
+- [ ] Keep Stripe and Razorpay in test mode. Do not claim live payments work.
 
-Every sprint introduces new architectural concepts, performance optimizations, and scalability improvements while maintaining a clean and maintainable codebase.
+## Resume bullets
 
----
+- Built a full-stack fashion e-commerce app with Spring Boot 3, MySQL 8, and React 19, with product search and filters, cart, checkout, orders, reviews, and email verification.
+- Secured the REST API with stateless JWT authentication and USER/ADMIN roles, BCrypt passwords, DTO validation with one JSON error format, and an in-memory login rate limit.
+- Made order placement safe against overselling with an atomic stock update, enforced order status transitions with stock restore on cancel, added Razorpay test-mode signature and webhook checks, added admin-only product image upload to S3-compatible storage, and covered the rules with 55 unit and MockMvc tests.
 
-<div align="center">
+## Known limits
 
-## ⭐ If you found this project interesting, consider giving it a star!
+Read these before you describe the project in an interview.
 
-### **"Building Software Like Production, Not Tutorials."**
+- Only product writes and `/api/orders/admin/**` require `ADMIN`. Other endpoints are open at the HTTP layer and use `email` in a query parameter or body to find the user. Do not claim "all endpoints are secured".
+- JWT logout is client-side only. There are no refresh tokens or token revocation.
+- The login rate limiter is in memory per server instance and resets on restart.
+- Redis is optional. If Redis is not reachable, the app still serves reads from MySQL.
+- The React frontend uses Stripe for checkout. Razorpay endpoints are backend-only and tested with curl and generated signatures, not with the real Razorpay checkout or dashboard webhook.
+- `LIKE '%text%'` product search does not use an index; product indexes help category, brand, price, and active filters.
+- Cancel changes status and restores stock only. It does not issue a refund.
+- No CI pipeline or load test is included. A Dockerfile and Render/Vercel config are included for free-tier deployment.
+- Free-tier hosting checklist is included, but the app is not deployed yet.
 
-</div>
+## Project notes
+
+`docs/PROJECT_NOTES.md` has the details of each improvement task: files changed, curl test steps, why it matters, a 60-second interview answer, follow-up questions, and claims to avoid.
+
+## License
+
+MIT

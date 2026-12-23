@@ -36,4 +36,9 @@ public class Review {
     @Builder.Default
     private LocalDateTime createdAt = LocalDateTime.now();
 
+    @Column(length = 2000)
+    private String adminReply;
+
+    private LocalDateTime repliedAt;
+
 }

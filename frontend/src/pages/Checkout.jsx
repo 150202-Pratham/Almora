@@ -184,7 +184,7 @@ const Checkout = ({ showToast }) => {
         const stripe = await paymentService.getStripe();
         if (!stripe) throw new Error('The payment gateway is unavailable right now.');
 
-        const intent = await paymentService.createPaymentIntent(Math.round(total * 100), 'INR');
+        const intent = await paymentService.createPaymentIntent(total, 'INR');
         if (!intent?.clientSecret) throw new Error('The payment could not be started.');
 
         if (!cancelled) {

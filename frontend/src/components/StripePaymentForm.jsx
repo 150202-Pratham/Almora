@@ -39,6 +39,13 @@ const StripePaymentForm = ({ clientSecret, onSuccess, onError, loading = false, 
     setErrorMessage('');
 
     try {
+      const { error: submitError } = await elements.submit();
+      if (submitError) {
+        setErrorMessage(submitError.message || 'The payment details are incomplete.');
+        onError?.(submitError.message || 'Payment failed');
+        return;
+      }
+
       const { error, paymentIntent } = await stripe.confirmPayment({
         elements,
         clientSecret,

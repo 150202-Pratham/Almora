@@ -1,6 +1,7 @@
 package almora.almorafinal.Controller;
 
 import almora.almorafinal.DTO.AddressDTO;
+import almora.almorafinal.DTO.AddressRequest;
 import almora.almorafinal.Entities.Address;
 import almora.almorafinal.Services.AddressService;
 import jakarta.validation.Valid;
@@ -23,7 +24,17 @@ public class AddressController {
 
     @PostMapping("/user/{userId}")
     public ResponseEntity<Map<String, Object>> addAddress(@PathVariable Long userId,
-                                                          @Valid @RequestBody Address address) {
+                                                          @Valid @RequestBody AddressRequest request) {
+        Address address = new Address();
+        address.setFullName(request.getFullName());
+        address.setPhoneNumber(request.getPhoneNumber());
+        address.setStreet(request.getStreet());
+        address.setCity(request.getCity());
+        address.setState(request.getState());
+        address.setPostalCode(request.getPostalCode());
+        address.setCountry(request.getCountry());
+        address.setDefaultAddress(request.isDefaultAddress());
+
         AddressDTO saved = addressService.saveAddress(userId, address);
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
                 "message", "Address saved successfully",

@@ -33,6 +33,13 @@ public class Order {
 
     private String paymentIntentId;
 
+    @Column(length = 100)
+    private String razorpayOrderId;
+
+    // Unique payment id gives a second layer of idempotency at the database level.
+    @Column(length = 100, unique = true)
+    private String razorpayPaymentId;
+
     @Enumerated(EnumType.STRING)
     @Column(length = 20)
     private Status status;

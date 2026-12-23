@@ -11,10 +11,14 @@ import java.time.LocalDateTime;
 @Builder
 public class ReviewDTO {
     private Long id;
+    private Long productId;
+    private String productName;
     private Long userId;
     private String userName;
     private int rating;
     private String comment;
     private LocalDateTime createdAt;
+    private String adminReply;
+    private LocalDateTime repliedAt;
 
 }

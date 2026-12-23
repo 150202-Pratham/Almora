@@ -332,6 +332,15 @@ const Navbar = () => {
                         >
                           Profile &amp; addresses
                         </Link>
+                        {user?.role === 'ADMIN' && (
+                          <Link
+                            role="menuitem"
+                            to="/admin"
+                            className="block rounded-lg px-3 py-2 text-[13px] font-medium text-accent transition hover:bg-accent/5"
+                          >
+                            Admin dashboard
+                          </Link>
+                        )}
                         <div className="my-1 h-px bg-line" />
                         <button
                           role="menuitem"
@@ -454,6 +463,15 @@ const Navbar = () => {
               >
                 Profile &amp; addresses
               </Link>
+              {isAuthenticated && user?.role === 'ADMIN' && (
+                <Link
+                  to="/admin"
+                  onClick={() => setMobileOpen(false)}
+                  className="block rounded-xl px-3 py-2.5 text-sm font-medium text-accent transition hover:bg-accent/5"
+                >
+                  Admin dashboard
+                </Link>
+              )}
               <button
                 type="button"
                 onClick={() => {

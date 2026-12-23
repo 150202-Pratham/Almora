@@ -80,13 +80,42 @@ public class ReviewService {
     }
 
     private ReviewDTO toDTO(Review r) {
+        Product p = r.getProduct();
         return ReviewDTO.builder()
                 .id(r.getId())
+                .productId(p != null ? p.getId() : null)
+                .productName(p != null ? p.getName() : null)
                 .userId(r.getUser().getId())
                 .userName(r.getUser().getName())
                 .rating(r.getRating())
                 .comment(r.getComment())
                 .createdAt(r.getCreatedAt())
+                .adminReply(r.getAdminReply())
+                .repliedAt(r.getRepliedAt())
                 .build();
+    }
+
+    @Transactional(readOnly = true)
+    public List<ReviewDTO> getAllReviews() {
+        return reviewRepository.findAll().stream()
+                .sorted((a, b) -> {
+                    LocalDateTime ca = a.getCreatedAt();
+                    LocalDateTime cb = b.getCreatedAt();
+                    if (ca == null && cb == null) return 0;
+                    if (ca == null) return 1;
+                    if (cb == null) return -1;
+                    return cb.compareTo(ca);
+                })
+                .map(this::toDTO)
+                .collect(Collectors.toList());
+    }
+
+    public ReviewDTO replyToReview(Long reviewId, String reply) {
+        Review review = reviewRepository.findById(reviewId)
+                .orElseThrow(() -> new ResourceNotFoundException("Review not found with id=" + reviewId));
+        String trimmed = reply == null ? "" : reply.trim();
+        review.setAdminReply(trimmed.isEmpty() ? null : trimmed);
+        review.setRepliedAt(trimmed.isEmpty() ? null : LocalDateTime.now());
+        return toDTO(reviewRepository.save(review));
     }
 }

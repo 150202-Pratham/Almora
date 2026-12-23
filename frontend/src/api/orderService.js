@@ -97,6 +97,28 @@ const orderService = {
   cancelOrder: async (orderId) => {
     return orderService.updateOrderStatus(orderId, 'CANCELLED');
   },
+
+  // Admin: fetch all orders
+  getAllOrders: async () => {
+    try {
+      const response = await axiosInstance.get('/orders/admin/all');
+      return response.data;
+    } catch (error) {
+      throw error.response?.data || { message: 'Failed to fetch orders' };
+    }
+  },
+
+  // Admin: update an order's status (PENDING, PAID, SHIPPED, DELIVERED, CANCELLED)
+  updateOrderStatusAdmin: async (orderId, status) => {
+    try {
+      const response = await axiosInstance.put(`/orders/admin/${orderId}/status`, null, {
+        params: { status },
+      });
+      return response.data;
+    } catch (error) {
+      throw error.response?.data || { message: 'Failed to update order status' };
+    }
+  },
 };
 
 export default orderService;

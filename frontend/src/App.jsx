@@ -8,6 +8,12 @@ import { CartProvider } from './context/CartContext';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import ProtectedRoute from './components/ProtectedRoute';
+import AdminRoute from './components/AdminRoute';
+import AdminLayout from './pages/AdminLayout';
+import AdminDashboard from './pages/AdminDashboard';
+import AdminProducts from './pages/AdminProducts';
+import AdminOrders from './pages/AdminOrders';
+import AdminReviews from './pages/AdminReviews';
 
 // Pages
 import Home from './pages/Home';
@@ -91,6 +97,19 @@ function App() {
                     }
                   />
                   <Route path="/email-confirmation" element={<EmailConfirmation showToast={showToast} />} />
+                  <Route
+                    path="/admin"
+                    element={
+                      <AdminRoute>
+                        <AdminLayout />
+                      </AdminRoute>
+                    }
+                  >
+                    <Route index element={<AdminDashboard />} />
+                    <Route path="products" element={<AdminProducts />} />
+                    <Route path="orders" element={<AdminOrders />} />
+                    <Route path="reviews" element={<AdminReviews />} />
+                  </Route>
                 </Routes>
               </main>
 

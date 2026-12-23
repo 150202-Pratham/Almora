@@ -119,6 +119,166 @@ class OrderServiceTest {
         assertFalse(cart.getItems().isEmpty());
     }
 
+    private Order orderWithStatus(Order.Status status, Product... productsWithQty) {
+        User user = new User("Alice", "alice@example.com", "hashed");
+        user.setId(1L);
+        Order order = Order.builder()
+                .id(50L)
+                .user(user)
+                .status(status)
+                .items(new ArrayList<>())
+                .totalAmount(500.0)
+                .totalPrice(500.0)
+                .build();
+        for (Product product : productsWithQty) {
+            int qty = product.getId() != null && product.getId() == 8L ? 1 : 2;
+            order.getItems().add(OrderItem.builder()
+                    .product(product)
+                    .quantity(qty)
+                    .price(product.getPrice())
+                    .subtotal(product.getPrice() * qty)
+                    .build());
+        }
+        return order;
+    }
+
+    @Test
+    void adminCanMoveOrderThroughLifecycle() {
+        Product product = product(7L, "Shirt", 5);
+        Order order = orderWithStatus(Order.Status.PENDING, product);
+        when(orderRepo.findById(50L)).thenReturn(Optional.of(order));
+        when(orderRepo.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        assertEquals(Order.Status.PAID, orderService.updateStatusAsAdmin(50L, Order.Status.PAID).getStatus());
+        assertEquals(Order.Status.SHIPPED, orderService.updateStatusAsAdmin(50L, Order.Status.SHIPPED).getStatus());
+        assertEquals(Order.Status.DELIVERED, orderService.updateStatusAsAdmin(50L, Order.Status.DELIVERED).getStatus());
+        verify(productRepo, never()).incrementStock(anyLong(), anyInt());
+    }
+
+    @Test
+    void adminCannotSkipOrGoBackInLifecycle() {
+        Product product = product(7L, "Shirt", 5);
+        Order order = orderWithStatus(Order.Status.PENDING, product);
+        when(orderRepo.findById(50L)).thenReturn(Optional.of(order));
+
+        assertThrows(BadRequestException.class,
+                () -> orderService.updateStatusAsAdmin(50L, Order.Status.SHIPPED));
+        assertThrows(BadRequestException.class,
+                () -> orderService.updateStatusAsAdmin(50L, Order.Status.DELIVERED));
+
+        order.setStatus(Order.Status.PAID);
+        assertThrows(BadRequestException.class,
+                () -> orderService.updateStatusAsAdmin(50L, Order.Status.PENDING));
+
+        order.setStatus(Order.Status.SHIPPED);
+        assertThrows(BadRequestException.class,
+                () -> orderService.updateStatusAsAdmin(50L, Order.Status.CANCELLED));
+
+        order.setStatus(Order.Status.CANCELLED);
+        assertThrows(BadRequestException.class,
+                () -> orderService.updateStatusAsAdmin(50L, Order.Status.PAID));
+
+        verify(orderRepo, never()).save(any(Order.class));
+        verify(productRepo, never()).incrementStock(anyLong(), anyInt());
+    }
+
+    @Test
+    void cancelRestoresStockAndASecondCancelIsRejected() {
+        Product shirt = product(7L, "Shirt", 5);
+        Product pants = product(8L, "Pants", 4);
+        Order order = orderWithStatus(Order.Status.PAID, shirt, pants);
+        when(orderRepo.findById(50L)).thenReturn(Optional.of(order));
+        when(orderRepo.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        OrderDTO cancelled = orderService.updateStatusAsAdmin(50L, Order.Status.CANCELLED);
+
+        assertEquals(Order.Status.CANCELLED, cancelled.getStatus());
+        verify(productRepo).incrementStock(7L, 2);
+        verify(productRepo).incrementStock(8L, 1);
+
+        assertThrows(BadRequestException.class,
+                () -> orderService.updateStatusAsAdmin(50L, Order.Status.CANCELLED));
+        verify(productRepo, times(1)).incrementStock(7L, 2);
+    }
+
+    @Test
+    void customerCanOnlyCancelBeforeShipmentAndRestoresStock() {
+        Product shirt = product(7L, "Shirt", 5);
+        Order order = orderWithStatus(Order.Status.PENDING, shirt);
+        when(orderRepo.findById(50L)).thenReturn(Optional.of(order));
+        when(orderRepo.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        assertThrows(BadRequestException.class,
+                () -> orderService.updateStatus(50L, Order.Status.SHIPPED, "alice@example.com"));
+        // Another user's order is reported as not found.
+        assertThrows(almora.almorafinal.common.exception.ResourceNotFoundException.class,
+                () -> orderService.updateStatus(50L, Order.Status.CANCELLED, "other@example.com"));
+        verify(productRepo, never()).incrementStock(anyLong(), anyInt());
+
+        OrderDTO cancelled = orderService.updateStatus(50L, Order.Status.CANCELLED, "alice@example.com");
+        assertEquals(Order.Status.CANCELLED, cancelled.getStatus());
+        verify(productRepo).incrementStock(7L, 2);
+
+        order.setStatus(Order.Status.SHIPPED);
+        assertThrows(BadRequestException.class,
+                () -> orderService.updateStatus(50L, Order.Status.CANCELLED, "alice@example.com"));
+    }
+
+    @Test
+    void razorpayLinkAndMarkPaidAreIdempotent() {
+        Product product = product(7L, "Shirt", 5);
+        Order order = orderWithStatus(Order.Status.PENDING, product);
+        when(orderRepo.findById(50L)).thenReturn(Optional.of(order));
+        when(orderRepo.findByRazorpayOrderId("order_test123")).thenReturn(Optional.of(order));
+        when(orderRepo.findByRazorpayPaymentId("pay_test456")).thenReturn(Optional.empty());
+        when(orderRepo.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        orderService.linkRazorpayOrder(50L, "order_test123");
+        assertEquals("order_test123", order.getRazorpayOrderId());
+
+        OrderDTO paid = orderService.markOrderPaidByRazorpay("order_test123", "pay_test456");
+        assertEquals(Order.Status.PAID, paid.getStatus());
+        assertEquals("pay_test456", order.getRazorpayPaymentId());
+
+        // Same payment id again: no exception, no extra save.
+        OrderDTO repeat = orderService.markOrderPaidByRazorpay("order_test123", "pay_test456");
+        assertEquals(Order.Status.PAID, repeat.getStatus());
+        verify(orderRepo, times(2)).save(any(Order.class));
+
+        // A different payment id cannot mark an already paid order again.
+        assertThrows(BadRequestException.class,
+                () -> orderService.markOrderPaidByRazorpay("order_test123", "pay_other"));
+        verify(orderRepo, times(2)).save(any(Order.class));
+    }
+
+    @Test
+    void razorpayPaymentIdCannotBelongToTwoOrders() {
+        Product product = product(7L, "Shirt", 5);
+        Order order = orderWithStatus(Order.Status.PENDING, product);
+        Order other = orderWithStatus(Order.Status.PAID, product);
+        other.setId(99L);
+        when(orderRepo.findByRazorpayOrderId("order_test123")).thenReturn(Optional.of(order));
+        when(orderRepo.findByRazorpayPaymentId("pay_test456")).thenReturn(Optional.of(other));
+
+        assertThrows(almora.almorafinal.common.exception.ConflictException.class,
+                () -> orderService.markOrderPaidByRazorpay("order_test123", "pay_test456"));
+        verify(orderRepo, never()).save(any(Order.class));
+    }
+
+    @Test
+    void razorpayCannotPayCancelledOrderOrLinkPaidOrder() {
+        Product product = product(7L, "Shirt", 5);
+        Order cancelled = orderWithStatus(Order.Status.CANCELLED, product);
+        when(orderRepo.findById(50L)).thenReturn(Optional.of(cancelled));
+        when(orderRepo.findByRazorpayOrderId("order_cancelled")).thenReturn(Optional.of(cancelled));
+
+        assertThrows(BadRequestException.class, () -> orderService.getPayableOrder(50L));
+        assertThrows(BadRequestException.class, () -> orderService.linkRazorpayOrder(50L, "order_x"));
+        assertThrows(BadRequestException.class,
+                () -> orderService.markOrderPaidByRazorpay("order_cancelled", "pay_test456"));
+        verify(orderRepo, never()).save(any(Order.class));
+    }
+
     @Test
     void placeOrderSkipsStockUpdateWhenProductStockIsNull() {
         User user = new User("Alice", "alice@example.com", "hashed");

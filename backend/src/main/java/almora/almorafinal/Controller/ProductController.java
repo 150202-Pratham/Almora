@@ -3,7 +3,8 @@ package almora.almorafinal.Controller;
 import almora.almorafinal.DTO.PageResponse;
 import almora.almorafinal.DTO.ProductDTO;
 import almora.almorafinal.DTO.ProductFilterRequest;
-import almora.almorafinal.Entities.Product;
+import almora.almorafinal.DTO.ProductRequest;
+import almora.almorafinal.Services.ImageStorageService;
 import almora.almorafinal.Services.ProductService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -11,6 +12,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.Map;
 
@@ -19,10 +21,16 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class ProductController {
     private final ProductService service;
+    private final ImageStorageService imageStorageService;
+
+    @PostMapping("/images")
+    public ResponseEntity<Map<String, String>> uploadImage(@RequestParam("file") MultipartFile file) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(imageStorageService.upload(file));
+    }
 
     @PostMapping
-    public ResponseEntity<ProductDTO> addProduct(@Valid @RequestBody Product product) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(service.addProduct(product));
+    public ResponseEntity<ProductDTO> addProduct(@Valid @RequestBody ProductRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(service.addProduct(request));
     }
 
     @GetMapping
@@ -39,8 +47,8 @@ public class ProductController {
 
     @PutMapping("/{id}")
     public ResponseEntity<ProductDTO> updateProduct(@PathVariable Long id,
-                                                    @Valid @RequestBody Product updatedProduct) {
-        return ResponseEntity.ok(service.upDateProduct(id, updatedProduct));
+                                                    @Valid @RequestBody ProductRequest request) {
+        return ResponseEntity.ok(service.upDateProduct(id, request));
     }
 
     @DeleteMapping("/{id}")

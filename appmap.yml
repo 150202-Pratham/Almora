@@ -1,0 +1,5 @@
+language: java
+name: Almora
+appmap_dir: tmp/appmap
+packages:
+  - path: almora.almorafinal

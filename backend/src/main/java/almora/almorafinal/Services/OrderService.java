@@ -7,6 +7,7 @@ import almora.almorafinal.Repository.CartRepository;
 import almora.almorafinal.Repository.OrderRepository;
 import almora.almorafinal.Repository.ProductRepository;
 import almora.almorafinal.common.exception.BadRequestException;
+import almora.almorafinal.common.exception.ConflictException;
 import almora.almorafinal.common.exception.ResourceNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.cache.annotation.CacheEvict;
@@ -16,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 @Service
@@ -26,6 +28,16 @@ public class OrderService {
     /** The only statuses an order can still be cancelled from. */
     private static final Set<Order.Status> CANCELLABLE_FROM =
             EnumSet.of(Order.Status.PLACED, Order.Status.PENDING, Order.Status.PAID);
+
+    /** Allowed status changes. PLACED is the legacy starting status; new orders start at PENDING. */
+    private static final Map<Order.Status, Set<Order.Status>> ALLOWED_TRANSITIONS = Map.of(
+            Order.Status.PLACED, EnumSet.of(Order.Status.PAID, Order.Status.CANCELLED),
+            Order.Status.PENDING, EnumSet.of(Order.Status.PAID, Order.Status.CANCELLED),
+            Order.Status.PAID, EnumSet.of(Order.Status.SHIPPED, Order.Status.CANCELLED),
+            Order.Status.SHIPPED, EnumSet.of(Order.Status.DELIVERED),
+            Order.Status.DELIVERED, EnumSet.noneOf(Order.Status.class),
+            Order.Status.CANCELLED, EnumSet.noneOf(Order.Status.class)
+    );
 
     private final OrderRepository orderRepo;
     private final CartRepository cartRepo;
@@ -112,6 +124,66 @@ public class OrderService {
     }
 
     @Transactional(readOnly = true)
+    public OrderDTO getPayableOrder(Long orderId) {
+        Order order = orderRepo.findById(orderId)
+                .orElseThrow(() -> new ResourceNotFoundException("Order not found with id=" + orderId));
+        if (order.getStatus() != Order.Status.PENDING) {
+            throw new BadRequestException("Order cannot be paid from status " + order.getStatus());
+        }
+        return toDTO(order);
+    }
+
+    @Transactional
+    public OrderDTO linkRazorpayOrder(Long orderId, String razorpayOrderId) {
+        if (razorpayOrderId == null || razorpayOrderId.isBlank()) {
+            throw new BadRequestException("Razorpay order id is required");
+        }
+        Order order = orderRepo.findById(orderId)
+                .orElseThrow(() -> new ResourceNotFoundException("Order not found with id=" + orderId));
+        if (order.getStatus() != Order.Status.PENDING) {
+            throw new BadRequestException("Order cannot be paid from status " + order.getStatus());
+        }
+        order.setRazorpayOrderId(razorpayOrderId.trim());
+        return toDTO(orderRepo.save(order));
+    }
+
+    /**
+     * Marks an order PAID after Razorpay signature or webhook verification. Safe to call twice
+     * with the same payment id: the repeat returns the order without saving again.
+     */
+    @Transactional
+    public OrderDTO markOrderPaidByRazorpay(String razorpayOrderId, String razorpayPaymentId) {
+        if (razorpayOrderId == null || razorpayOrderId.isBlank()
+                || razorpayPaymentId == null || razorpayPaymentId.isBlank()) {
+            throw new BadRequestException("Razorpay order id and payment id are required");
+        }
+        String rzpOrderId = razorpayOrderId.trim();
+        String rzpPaymentId = razorpayPaymentId.trim();
+
+        Order order = orderRepo.findByRazorpayOrderId(rzpOrderId)
+                .orElseThrow(() -> new ResourceNotFoundException("Order not found for Razorpay order: " + rzpOrderId));
+
+        // Idempotent repeat: the same payment was already applied to this paid order.
+        if (order.getStatus() == Order.Status.PAID && rzpPaymentId.equals(order.getRazorpayPaymentId())) {
+            return toDTO(order);
+        }
+
+        // A payment id can belong to only one order.
+        Order existingPayment = orderRepo.findByRazorpayPaymentId(rzpPaymentId).orElse(null);
+        if (existingPayment != null && !existingPayment.getId().equals(order.getId())) {
+            throw new ConflictException("Razorpay payment id is already used for another order");
+        }
+
+        if (order.getStatus() != Order.Status.PENDING) {
+            throw new BadRequestException("Order cannot be marked PAID from status " + order.getStatus());
+        }
+
+        order.setRazorpayPaymentId(rzpPaymentId);
+        order.setStatus(Order.Status.PAID);
+        return toDTO(orderRepo.save(order));
+    }
+
+    @Transactional(readOnly = true)
     public List<OrderDTO> getAllOrders() {
         return orderRepo.findAll().stream()
                 .map(this::toDTO)
@@ -119,13 +191,14 @@ public class OrderService {
     }
 
     /**
-     * Admin-only status update. Task 4 adds the lifecycle transition rules and stock restore.
+     * Admin-only status update. Only valid lifecycle transitions are accepted, and cancelling
+     * returns the reserved stock to the products.
      */
+    @CacheEvict(value = "products", allEntries = true)
     public OrderDTO updateStatusAsAdmin(Long orderId, Order.Status status) {
         Order order = orderRepo.findById(orderId)
                 .orElseThrow(() -> new ResourceNotFoundException("Order not found with id=" + orderId));
-        order.setStatus(status);
-        return toDTO(orderRepo.save(order));
+        return applyStatusChange(order, status);
     }
 
     /**
@@ -133,6 +206,7 @@ public class OrderService {
      * only while the order has not shipped yet. Fulfilment statuses (SHIPPED, DELIVERED) are set by
      * operations, not by the customer who owns the order.
      */
+    @CacheEvict(value = "products", allEntries = true)
     public OrderDTO updateStatus(Long orderId, Order.Status status, String email) {
         Order order = findOwnedOrder(orderId, email);
 
@@ -144,9 +218,42 @@ public class OrderService {
                     + order.getStatus() + ")");
         }
 
-        order.setStatus(Order.Status.CANCELLED);
-        Order saved = orderRepo.save(order);
-        return toDTO(saved);
+        return applyStatusChange(order, Order.Status.CANCELLED);
+    }
+
+    /**
+     * Validates the lifecycle PENDING -> PAID -> SHIPPED -> DELIVERED, or CANCELLED before shipment,
+     * then saves. CANCELLED also restores stock taken at order placement.
+     */
+    private OrderDTO applyStatusChange(Order order, Order.Status newStatus) {
+        if (newStatus == null) {
+            throw new BadRequestException("Status is required");
+        }
+        Order.Status current = order.getStatus();
+        Set<Order.Status> allowed = current != null
+                ? ALLOWED_TRANSITIONS.getOrDefault(current, Set.of())
+                : Set.of();
+        if (!allowed.contains(newStatus)) {
+            throw new BadRequestException("Invalid status transition from " + current + " to " + newStatus);
+        }
+
+        if (newStatus == Order.Status.CANCELLED) {
+            restoreStock(order);
+        }
+        order.setStatus(newStatus);
+        return toDTO(orderRepo.save(order));
+    }
+
+    private void restoreStock(Order order) {
+        if (order.getItems() == null) {
+            return;
+        }
+        for (OrderItem item : order.getItems()) {
+            Product product = item.getProduct();
+            if (product != null && product.getId() != null && item.getQuantity() > 0) {
+                productRepo.incrementStock(product.getId(), item.getQuantity());
+            }
+        }
     }
 
     /**

@@ -144,6 +144,46 @@ const productService = {
     }
   },
 
+  createProduct: async (product) => {
+    try {
+      const response = await axiosInstance.post('/products', product);
+      return response.data;
+    } catch (error) {
+      throw toApiError(error, 'Failed to create product');
+    }
+  },
+
+  updateProduct: async (id, product) => {
+    try {
+      const response = await axiosInstance.put(`/products/${id}`, product);
+      return response.data;
+    } catch (error) {
+      throw toApiError(error, 'Failed to update product');
+    }
+  },
+
+  deleteProduct: async (id) => {
+    try {
+      const response = await axiosInstance.delete(`/products/${id}`);
+      return response.data;
+    } catch (error) {
+      throw toApiError(error, 'Failed to delete product');
+    }
+  },
+
+  uploadImage: async (file) => {
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const response = await axiosInstance.post('/products/images', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      return response.data;
+    } catch (error) {
+      throw toApiError(error, 'Failed to upload image');
+    }
+  },
+
   /** Array helpers kept for existing callers; all use GET /products. */
   searchProducts: async (keyword, filters = {}) => {
     const page = await productService.getProducts({

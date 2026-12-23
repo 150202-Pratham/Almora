@@ -36,4 +36,18 @@ public class ReviewController {
         Long cnt = reviewService.getReviewCount(productId);
         return ResponseEntity.ok(Map.of("averageRating", avg, "reviewCount", cnt));
     }
+
+    public record ReplyRequest(String reply) {}
+
+    @GetMapping("/admin/all")
+    public ResponseEntity<List<ReviewDTO>> getAllReviews() {
+        return ResponseEntity.ok(reviewService.getAllReviews());
+    }
+
+    @PutMapping("/admin/{id}/reply")
+    public ResponseEntity<ReviewDTO> replyToReview(@PathVariable Long id,
+                                                  @RequestBody(required = false) ReplyRequest request) {
+        String reply = request == null ? "" : request.reply();
+        return ResponseEntity.ok(reviewService.replyToReview(id, reply));
+    }
 }
