@@ -8,6 +8,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -24,7 +27,7 @@ class ImageStorageServiceTest {
     private static final String PUBLIC_URL = "http://localhost:9000/almora-products";
 
     private ImageStorageService unconfigured() {
-        return new ImageStorageService("", "key", "secret", BUCKET, "", "us-east-1");
+        return new ImageStorageService("", "key", "secret", BUCKET, "", "us-east-1", (MinioClient) null);
     }
 
     @Test
@@ -85,6 +88,39 @@ class ImageStorageServiceTest {
         var result = service.upload(file);
         assertTrue(result.get("url").startsWith(PUBLIC_URL + "/products/"));
         assertTrue(result.get("url").endsWith(".png"));
+    }
+
+    @Test
+    void cloudinaryUnconfiguredThrowsBadRequest() {
+        ImageStorageService service = new ImageStorageService("", "key", "secret", mock(HttpClient.class));
+        MockMultipartFile file = new MockMultipartFile("file", "a.png", "image/png", pngBytes());
+        assertThrows(BadRequestException.class, () -> service.upload(file));
+    }
+
+    @Test
+    void cloudinarySuccessReturnsSecureUrl() throws Exception {
+        HttpClient client = mock(HttpClient.class);
+        @SuppressWarnings("unchecked")
+        HttpResponse<String> response = mock(HttpResponse.class);
+        when(response.statusCode()).thenReturn(200);
+        when(response.body()).thenReturn("{\"secure_url\":\"https://res.cloudinary.com/demo/image/upload/v1/almora-products/products/x.png\"}");
+        when(client.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn(response);
+        ImageStorageService service = new ImageStorageService("demo", "key", "secret", client);
+        MockMultipartFile file = new MockMultipartFile("file", "a.png", "image/png", pngBytes());
+        var result = service.upload(file);
+        assertEquals("https://res.cloudinary.com/demo/image/upload/v1/almora-products/products/x.png", result.get("url"));
+    }
+
+    @Test
+    void cloudinaryFailureThrowsStorageException() throws Exception {
+        HttpClient client = mock(HttpClient.class);
+        @SuppressWarnings("unchecked")
+        HttpResponse<String> response = mock(HttpResponse.class);
+        when(response.statusCode()).thenReturn(401);
+        when(client.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn(response);
+        ImageStorageService service = new ImageStorageService("demo", "key", "secret", client);
+        MockMultipartFile file = new MockMultipartFile("file", "a.png", "image/png", pngBytes());
+        assertThrows(StorageException.class, () -> service.upload(file));
     }
 
     private ImageStorageService configuredWith(MinioClient client) {

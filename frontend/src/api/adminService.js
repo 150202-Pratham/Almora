@@ -33,6 +33,16 @@ const adminService = {
     const res = await axiosInstance.put(`/reviews/admin/${id}/reply`, { reply });
     return res.data;
   },
+
+  getUsers: async () => {
+    const res = await axiosInstance.get('/admin/users');
+    return res.data;
+  },
+
+  updateUserRole: async (id, role) => {
+    const res = await axiosInstance.put(`/admin/users/${id}/role`, { role });
+    return res.data;
+  },
 };
 
 export default adminService;

@@ -14,6 +14,7 @@ import AdminDashboard from './pages/AdminDashboard';
 import AdminProducts from './pages/AdminProducts';
 import AdminOrders from './pages/AdminOrders';
 import AdminReviews from './pages/AdminReviews';
+import AdminUsers from './pages/AdminUsers';
 
 // Pages
 import Home from './pages/Home';
@@ -109,6 +110,7 @@ function App() {
                     <Route path="products" element={<AdminProducts />} />
                     <Route path="orders" element={<AdminOrders />} />
                     <Route path="reviews" element={<AdminReviews />} />
+                    <Route path="users" element={<AdminUsers />} />
                   </Route>
                 </Routes>
               </main>

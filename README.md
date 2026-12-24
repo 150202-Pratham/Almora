@@ -12,7 +12,7 @@ The project is a learning project built like a small production system: layered 
 | Auth | JWT (jjwt 0.12.6, HS256), BCrypt password hashing |
 | Database | MySQL 8 |
 | Payments | Stripe (existing checkout path), Razorpay Java SDK 1.4.10 (TEST mode, backend endpoints) |
-| Storage | S3-compatible object storage via MinIO Java client 8.6.0 (local MinIO, Cloudflare R2, AWS S3) for product images |
+| Storage | Cloudinary (free plan, default in production) or S3-compatible storage via MinIO Java client 8.6.0 (local MinIO, Cloudflare R2, AWS S3) for product images |
 | API docs | springdoc-openapi (Swagger UI) |
 | Frontend | React 19, Vite 7, React Router 7, Axios, Tailwind CSS 3, Stripe React SDK |
 | Tests | JUnit 5, Mockito, MockMvc (Spring Boot Test) |
@@ -204,8 +204,10 @@ The backend reads `backend/.env` automatically (`spring.config.import=optional:f
 | `MAIL_HOST` / `MAIL_PORT` / `MAIL_USERNAME` / `MAIL_PASSWORD` | No | Gmail SMTP defaults with empty user/pass | Verification and order emails |
 | `STRIPE_SECRET_KEY` / `STRIPE_PUBLIC_KEY` | No | empty | Stripe test keys |
 | `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` / `RAZORPAY_WEBHOOK_SECRET` | No | empty | Razorpay TEST-mode keys and webhook secret |
-| `S3_ENDPOINT` / `S3_ACCESS_KEY` / `S3_SECRET_KEY` / `S3_BUCKET` / `S3_PUBLIC_URL` / `S3_REGION` | No | empty / `almora-products` / empty / `us-east-1` | S3-compatible object storage for product images. Leave blank to disable uploads. |
-| `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` | No | `localhost` / `6379` / empty | Optional cache |
+| `STORAGE_PROVIDER` | No | `s3` | `s3` or `cloudinary` |
+| `CLOUDINARY_CLOUD_NAME` / `CLOUDINARY_API_KEY` / `CLOUDINARY_API_SECRET` | No | empty | Cloudinary storage for product images. Leave blank to disable uploads. |
+| `S3_ENDPOINT` / `S3_ACCESS_KEY` / `S3_SECRET_KEY` / `S3_BUCKET` / `S3_PUBLIC_URL` / `S3_REGION` | No | empty / `almora-products` / empty / `us-east-1` | S3-compatible object storage for product images (used when `STORAGE_PROVIDER=s3`). Leave blank to disable uploads. |
+| `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` / `REDIS_SSL_ENABLED` | No | `localhost` / `6379` / empty / `false` | Optional cache. Set `REDIS_SSL_ENABLED=true` for Upstash (TLS). |
 | `JPA_SHOW_SQL` / `HIBERNATE_SQL_LOG` | No | `false` / `WARN` | SQL logging |
 
 ### Frontend variables (`frontend/.env`)

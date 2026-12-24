@@ -49,7 +49,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         ReviewController.class,
         AddressController.class,
         PaymentController.class,
-        ContactController.class
+        ContactController.class,
+        AdminController.class
 })
 @AutoConfigureMockMvc(addFilters = false)
 class ApiControllersWebMvcTest {
@@ -80,6 +81,10 @@ class ApiControllersWebMvcTest {
     private RazorpayService razorpayService;
     @MockitoBean
     private ContactService contactService;
+    @MockitoBean
+    private AdminAnalyticsService adminAnalyticsService;
+    @MockitoBean
+    private ReportService reportService;
     @MockitoBean
     private JwtService jwtService;
     @MockitoBean
@@ -402,6 +407,49 @@ class ApiControllersWebMvcTest {
                 .andExpect(jsonPath("$.status").value(429))
                 .andExpect(jsonPath("$.message").value("Too many login attempts. Try again later."))
                 .andExpect(jsonPath("$.timestamp").exists());
+    }
+
+    @Test
+    void adminListsUsersAndChangesRole() throws Exception {
+        UserDTO alice = UserDTO.builder().id(2L).name("Alice").email("alice@example.com").role("USER").build();
+        when(userService.getAllUsers()).thenReturn(List.of(alice));
+
+        mockMvc.perform(get("/api/admin/users"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].email").value("alice@example.com"))
+                .andExpect(jsonPath("$[0].role").value("USER"));
+
+        when(userService.updateUserRole(2L, User.Role.ADMIN, "admin@example.com"))
+                .thenReturn(UserDTO.builder().id(2L).name("Alice").email("alice@example.com").role("ADMIN").build());
+
+        mockMvc.perform(put("/api/admin/users/2/role")
+                        .principal(() -> "admin@example.com")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"role\":\"ADMIN\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("ADMIN"));
+
+        verify(userService).updateUserRole(2L, User.Role.ADMIN, "admin@example.com");
+    }
+
+    @Test
+    void adminRoleUpdateRejectsInvalidRoleAndSelfDemotion() throws Exception {
+        mockMvc.perform(put("/api/admin/users/2/role")
+                        .principal(() -> "admin@example.com")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"role\":\"SUPERUSER\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Role must be USER or ADMIN"));
+
+        when(userService.updateUserRole(1L, User.Role.USER, "admin@example.com"))
+                .thenThrow(new BadRequestException("You cannot remove your own admin role"));
+
+        mockMvc.perform(put("/api/admin/users/1/role")
+                        .principal(() -> "admin@example.com")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"role\":\"USER\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("You cannot remove your own admin role"));
     }
 
     @Test

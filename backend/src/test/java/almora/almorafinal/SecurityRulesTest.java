@@ -3,6 +3,7 @@ package almora.almorafinal;
 import almora.almorafinal.Config.JwtService;
 import almora.almorafinal.Config.LoginRateLimiter;
 import almora.almorafinal.Config.SecurityConfig;
+import almora.almorafinal.Controller.AdminController;
 import almora.almorafinal.Controller.AuthController;
 import almora.almorafinal.Controller.OrderController;
 import almora.almorafinal.Controller.ProductController;
@@ -12,8 +13,10 @@ import almora.almorafinal.DTO.ProductRequest;
 import almora.almorafinal.DTO.UserDTO;
 import almora.almorafinal.Entities.Order;
 import almora.almorafinal.Entities.User;
+import almora.almorafinal.Services.AdminAnalyticsService;
 import almora.almorafinal.Services.ImageStorageService;
 import almora.almorafinal.Services.OrderService;
+import almora.almorafinal.Services.ReportService;
 import almora.almorafinal.Services.ProductService;
 import almora.almorafinal.Services.UserService;
 import org.junit.jupiter.api.Test;
@@ -34,7 +37,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@WebMvcTest(controllers = {ProductController.class, OrderController.class, AuthController.class})
+@WebMvcTest(controllers = {ProductController.class, OrderController.class, AuthController.class, AdminController.class})
 @Import({SecurityConfig.class, JwtService.class})
 @TestPropertySource(properties = "JWT_SECRET=test-secret-key-at-least-32-characters-long")
 class SecurityRulesTest {
@@ -55,6 +58,10 @@ class SecurityRulesTest {
     private UserService userService;
     @MockitoBean
     private LoginRateLimiter loginRateLimiter;
+    @MockitoBean
+    private AdminAnalyticsService adminAnalyticsService;
+    @MockitoBean
+    private ReportService reportService;
 
     private User userWithRole(User.Role role) {
         User user = new User("Test", "test@example.com", "hashed");
@@ -127,6 +134,34 @@ class SecurityRulesTest {
                         .header("Authorization", bearer(userWithRole(User.Role.ADMIN))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("SHIPPED"));
+    }
+
+    @Test
+    void adminUserEndpointsRequireAdmin() throws Exception {
+        when(userService.getAllUsers()).thenReturn(List.of());
+        when(userService.updateUserRole(7L, User.Role.ADMIN, "test@example.com"))
+                .thenReturn(UserDTO.builder().id(7L).email("test@example.com").role("ADMIN").build());
+
+        mockMvc.perform(get("/api/admin/users"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/admin/users")
+                        .header("Authorization", bearer(userWithRole(User.Role.USER))))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(put("/api/admin/users/7/role")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"role\":\"ADMIN\"}")
+                        .header("Authorization", bearer(userWithRole(User.Role.USER))))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/admin/users")
+                        .header("Authorization", bearer(userWithRole(User.Role.ADMIN))))
+                .andExpect(status().isOk());
+        mockMvc.perform(put("/api/admin/users/7/role")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"role\":\"ADMIN\"}")
+                        .header("Authorization", bearer(userWithRole(User.Role.ADMIN))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("ADMIN"));
     }
 
     @Test

@@ -8,11 +8,13 @@ import almora.almorafinal.Repository.VerificationTokenRepository;
 import almora.almorafinal.common.exception.BadRequestException;
 import almora.almorafinal.common.exception.ConflictException;
 import almora.almorafinal.common.exception.ResourceNotFoundException;
+import org.springframework.data.domain.Sort;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -134,6 +136,29 @@ public class UserService {
         userRepository.save(user);
         tokenRepository.delete(verificationToken);
         return true;
+    }
+
+    @Transactional(readOnly = true)
+    public List<UserDTO> getAllUsers() {
+        return userRepository.findAll(Sort.by(Sort.Direction.ASC, "id"))
+                .stream()
+                .map(this::toDTO)
+                .toList();
+    }
+
+    public UserDTO updateUserRole(Long userId, User.Role newRole, String actingAdminEmail) {
+        if (newRole == null) {
+            throw new BadRequestException("Role is required");
+        }
+        User target = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found with ID: " + userId));
+        if (newRole != User.Role.ADMIN
+                && target.getEmail() != null
+                && target.getEmail().equalsIgnoreCase(actingAdminEmail)) {
+            throw new BadRequestException("You cannot remove your own admin role");
+        }
+        target.setRole(newRole);
+        return toDTO(userRepository.save(target));
     }
 
     public UserDTO toDTO(User user) {

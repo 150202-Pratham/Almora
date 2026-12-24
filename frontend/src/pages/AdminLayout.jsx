@@ -1,13 +1,14 @@
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { Button } from '../components/ui';
-import { FiGrid, FiPackage, FiShoppingBag, FiMessageSquare, FiLogOut, FiArrowLeft } from 'react-icons/fi';
+import { FiGrid, FiPackage, FiShoppingBag, FiMessageSquare, FiUsers, FiLogOut, FiArrowLeft } from 'react-icons/fi';
 
 const NAV = [
   { to: '/admin', label: 'Overview', icon: FiGrid, end: true },
   { to: '/admin/products', label: 'Products', icon: FiPackage },
   { to: '/admin/orders', label: 'Orders', icon: FiShoppingBag },
   { to: '/admin/reviews', label: 'Reviews', icon: FiMessageSquare },
+  { to: '/admin/users', label: 'Users', icon: FiUsers },
 ];
 
 const AdminLayout = () => {
