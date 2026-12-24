@@ -42,7 +42,6 @@ public class OrderService {
     private final OrderRepository orderRepo;
     private final CartRepository cartRepo;
     private final ProductRepository productRepo;
-    private final EmailService emailService;
 
     @Transactional
     @CacheEvict(value = "products", allEntries = true)
@@ -95,14 +94,6 @@ public class OrderService {
                 .build();
 
         Order savedOrder = orderRepo.save(order);
-
-        if (user.getEmail() != null) {
-            emailService.sendOrderConfirmation(
-                    user.getEmail(),
-                    String.valueOf(savedOrder.getId()),
-                    savedOrder.getTotalAmount()
-            );
-        }
 
         cart.getItems().clear();
         cart.setTotal(0.0);

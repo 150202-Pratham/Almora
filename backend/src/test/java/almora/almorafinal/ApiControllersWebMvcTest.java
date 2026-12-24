@@ -128,18 +128,36 @@ class ApiControllersWebMvcTest {
     }
 
     @Test
-    void verifyEmailValidAndInvalid() throws Exception {
-        when(userService.verifyUser("good-token")).thenReturn(true);
-        when(userService.verifyUser("bad-token")).thenReturn(false);
-
-        mockMvc.perform(get("/api/auth/verify-email").param("token", "good-token"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.message").value("Email verified successfully"));
-
-        mockMvc.perform(get("/api/auth/verify-email").param("token", "bad-token"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error").value("Invalid or expired token"));
+    void registerReturns201AndNoVerificationFlow() throws Exception {
+        when(userService.registerUser(anyString(), anyString(), anyString()))
+                .thenAnswer(inv -> {
+                    User u = new User(inv.getArgument(0), inv.getArgument(1), "hashed");
+                    u.setId(1L);
+                    return u;
+                });
+        when(userService.toDTO(any(User.class))).thenAnswer(inv -> {
+            User u = inv.getArgument(0);
+            return UserDTO.builder().id(u.getId()).name(u.getName()).email(u.getEmail())
+                    .phoneNumber(u.getPhoneNumber()).verified(false).role("USER").build();
+        });
+        when(userService.registerUser(anyString(), anyString(), anyString()))
+                .thenAnswer(inv -> {
+                    User u = new User(inv.getArgument(0), inv.getArgument(1), "hashed");
+                    u.setId(1L);
+                    return u;
+                });
+        when(userService.toDTO(any(User.class))).thenAnswer(inv -> {
+            User u = inv.getArgument(0);
+            return UserDTO.builder().id(u.getId()).name(u.getName()).email(u.getEmail())
+                    .phoneNumber(u.getPhoneNumber()).verified(false).role("USER").build();
+        });
+        mockMvc.perform(post("/api/users/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Alice\",\"email\":\"alice@example.com\",\"password\":\"password123\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.email").value("alice@example.com"));
     }
+
 
     @Test
     void notFoundReturns404AcrossControllers() throws Exception {

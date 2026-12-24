@@ -5,7 +5,6 @@ import almora.almorafinal.Entities.*;
 import almora.almorafinal.Repository.CartRepository;
 import almora.almorafinal.Repository.OrderRepository;
 import almora.almorafinal.Repository.ProductRepository;
-import almora.almorafinal.Services.EmailService;
 import almora.almorafinal.Services.OrderService;
 import almora.almorafinal.common.exception.BadRequestException;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,13 +35,13 @@ class OrderServiceTest {
     @Mock
     private ProductRepository productRepo;
     @Mock
-    private EmailService emailService;
+
 
     private OrderService orderService;
 
     @BeforeEach
     void setUp() {
-        orderService = new OrderService(orderRepo, cartRepo, productRepo, emailService);
+        orderService = new OrderService(orderRepo, cartRepo, productRepo);
     }
 
     private Cart cartWith(Product product, int quantity) {
@@ -96,7 +95,6 @@ class OrderServiceTest {
         assertTrue(cart.getItems().isEmpty());
         assertEquals(0.0, cart.getTotal());
         verify(cartRepo).save(cart);
-        verify(emailService).sendOrderConfirmation("alice@example.com", "100", 1000.0);
     }
 
     @Test
@@ -115,7 +113,6 @@ class OrderServiceTest {
 
         verify(orderRepo, never()).save(any(Order.class));
         verify(cartRepo, never()).save(any(Cart.class));
-        verify(emailService, never()).sendOrderConfirmation(anyString(), anyString(), anyDouble());
         assertFalse(cart.getItems().isEmpty());
     }
 

@@ -27,7 +27,6 @@ import Register from './pages/Register';
 import Orders from './pages/Orders';
 import OrderDetail from './pages/OrderDetail';
 import ProfileSettings from './pages/ProfileSettings';
-import EmailConfirmation from './pages/EmailConfirmation';
 import NewArrivals from './pages/NewArrivals';
 import AboutUs from './pages/AboutUs';
 import ContactUs from './pages/ContactUs';
@@ -97,7 +96,6 @@ function App() {
                       </ProtectedRoute>
                     }
                   />
-                  <Route path="/email-confirmation" element={<EmailConfirmation showToast={showToast} />} />
                   <Route
                     path="/admin"
                     element={

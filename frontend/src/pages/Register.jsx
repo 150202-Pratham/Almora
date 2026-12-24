@@ -49,8 +49,8 @@ const Register = ({ showToast }) => {
     setLoading(false);
 
     if (result.success) {
-      showToast && showToast('Account created — check your email to verify it', 'success');
-      navigate('/email-confirmation');
+      showToast && showToast('Account created. You can now sign in.', 'success');
+      navigate('/login');
     } else {
       showToast && showToast(result.error || 'Could not create the account', 'error');
     }

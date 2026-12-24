@@ -980,7 +980,7 @@ A: It makes a fresh deploy work without manual steps, which matters for free-tie
 
 ### How to use
 
-- **Render (backend):** New Web Service -> Docker, root directory `backend`. Render builds from `backend/Dockerfile`. Set env vars in the dashboard (`DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET`, `CORS_ALLOWED_ORIGINS`, `FRONTEND_URL`, and optional `S3_*`, `RAZORPAY_*`, `MAIL_*`). Health check path `/actuator/health`.
+- **Render (backend):** New Web Service -> Docker, root directory `backend`. Render builds from `backend/Dockerfile`. Set env vars in the dashboard (`DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET`, `CORS_ALLOWED_ORIGINS`, `FRONTEND_URL`, and optional `S3_*`, `RAZORPAY_*`). Health check path `/actuator/health`.
 - **Vercel (frontend):** Import repo, root directory `frontend`, build `npm run build`, output `dist`. `frontend/vercel.json` handles SPA routing. Set `VITE_API_URL` and `VITE_STRIPE_PUBLISHABLE_KEY`.
 - **Netlify (frontend):** Same build; `frontend/public/_redirects` handles SPA routing.
 - **Database:** Aiven or Railway MySQL free tier. Build `DB_URL` with `sslMode=REQUIRED` if the provider requires TLS.

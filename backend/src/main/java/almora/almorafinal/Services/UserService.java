@@ -2,9 +2,7 @@ package almora.almorafinal.Services;
 
 import almora.almorafinal.DTO.UserDTO;
 import almora.almorafinal.Entities.User;
-import almora.almorafinal.Entities.VerificationToken;
 import almora.almorafinal.Repository.UserRepository;
-import almora.almorafinal.Repository.VerificationTokenRepository;
 import almora.almorafinal.common.exception.BadRequestException;
 import almora.almorafinal.common.exception.ConflictException;
 import almora.almorafinal.common.exception.ResourceNotFoundException;
@@ -13,10 +11,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
 @Service
 @Transactional
@@ -24,17 +20,11 @@ public class UserService {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
-    private final EmailService emailService;
-    private final VerificationTokenRepository tokenRepository;
 
     public UserService(UserRepository userRepository,
-                       PasswordEncoder passwordEncoder,
-                       EmailService emailService,
-                       VerificationTokenRepository tokenRepository) {
+                       PasswordEncoder passwordEncoder) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
-        this.emailService = emailService;
-        this.tokenRepository = tokenRepository;
     }
 
     public User registerUser(String name, String email, String rawPassword) {
@@ -45,19 +35,7 @@ public class UserService {
 
         String hashed = passwordEncoder.encode(rawPassword);
         User user = new User(name.trim(), normalizedEmail, hashed);
-        User savedUser = userRepository.save(user);
-
-        String token = UUID.randomUUID().toString();
-        VerificationToken verificationToken = new VerificationToken(
-                token,
-                savedUser,
-                LocalDateTime.now().plusHours(24)
-        );
-        tokenRepository.save(verificationToken);
-
-        emailService.sendVerificationEmail(normalizedEmail, token);
-
-        return savedUser;
+        return userRepository.save(user);
     }
 
     @Transactional(readOnly = true)
@@ -113,29 +91,6 @@ public class UserService {
 
         user.setPassword(passwordEncoder.encode(newPassword));
         userRepository.save(user);
-    }
-
-    public boolean verifyUser(String token) {
-        if (token == null || token.isBlank()) {
-            return false;
-        }
-
-        Optional<VerificationToken> tokenOpt = tokenRepository.findByToken(token.trim());
-        if (tokenOpt.isEmpty()) {
-            return false;
-        }
-
-        VerificationToken verificationToken = tokenOpt.get();
-        if (verificationToken.isExpired()) {
-            tokenRepository.delete(verificationToken);
-            return false;
-        }
-
-        User user = verificationToken.getUser();
-        user.setVerified(true);
-        userRepository.save(user);
-        tokenRepository.delete(verificationToken);
-        return true;
     }
 
     @Transactional(readOnly = true)

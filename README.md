@@ -8,7 +8,7 @@ The project is a learning project built like a small production system: layered 
 
 | Layer | Tools |
 |---|---|
-| Backend | Java 17+ (tested on JDK 24), Spring Boot 3.5.7, Spring Web, Spring Data JPA / Hibernate, Spring Security, Spring Validation, Spring Mail, Spring Data Redis (optional cache), Actuator |
+| Backend | Java 17+ (tested on JDK 24), Spring Boot 3.5.7, Spring Web, Spring Data JPA / Hibernate, Spring Security, Spring Validation, Spring Data Redis (optional cache), Actuator |
 | Auth | JWT (jjwt 0.12.6, HS256), BCrypt password hashing |
 | Database | MySQL 8 |
 | Payments | Stripe (existing checkout path), Razorpay Java SDK 1.4.10 (TEST mode, backend endpoints) |
@@ -20,7 +20,7 @@ The project is a learning project built like a small production system: layered 
 ## Features
 
 ### Customer
-- Register, log in, email verification token, profile and password update.
+- Register, log in, profile and password update.
 - Product list with paging, sorting, search, and filters (category, subcategory, brand, color, price range).
 - Product details with rating and reviews; add review.
 - Cart: view, add, update quantity, remove, clear.
@@ -199,9 +199,7 @@ The backend reads `backend/.env` automatically (`spring.config.import=optional:f
 | `SERVER_PORT` | No | `8081` | Backend port |
 | `JPA_DDL_AUTO` | No | `update` | Hibernate schema mode |
 | `CORS_ALLOWED_ORIGINS` | No | `http://localhost:3000,http://localhost:5173` | Comma-separated frontend origins |
-| `FRONTEND_URL` | No | `http://localhost:3000` | Used in email links |
-| `CONTACT_EMAIL` | No | `support@almorafashion.com` | Contact inbox |
-| `BREVO_API_KEY` / `MAIL_FROM` / `MAIL_FROM_NAME` | No | empty / empty / `Almora Fashion Store` | Brevo HTTPS API for verification and order emails. `MAIL_FROM` must be a verified sender in Brevo. Leave blank to skip emails. |
+| `FRONTEND_URL` | No | `http://localhost:3000` | Frontend URL used for CORS and links |
 | `STRIPE_SECRET_KEY` / `STRIPE_PUBLIC_KEY` | No | empty | Stripe test keys |
 | `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` / `RAZORPAY_WEBHOOK_SECRET` | No | empty | Razorpay TEST-mode keys and webhook secret |
 | `STORAGE_PROVIDER` | No | `s3` | `s3` or `cloudinary` |
@@ -314,7 +312,7 @@ Use test keys only. Set secrets in the host dashboard, not in the repository. Do
 - [ ] Start command: `java -jar target/AlmoraFinal-0.0.1-SNAPSHOT.jar`.
 - [ ] Set env vars: `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET` (32+ chars), `CORS_ALLOWED_ORIGINS=https://<frontend-domain>`, `FRONTEND_URL=https://<frontend-domain>`.
 - [ ] Port: the app reads `SERVER_PORT`. If the host assigns a port through `PORT`, set `SERVER_PORT` to the same value.
-- [ ] Optional: add `BREVO_API_KEY` and `MAIL_FROM` (Brevo HTTPS API; SMTP ports are blocked on free Render services), `STRIPE_SECRET_KEY`, and `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` / `RAZORPAY_WEBHOOK_SECRET` (TEST mode).
+- [ ] Add `STRIPE_SECRET_KEY`, and `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` / `RAZORPAY_WEBHOOK_SECRET` (TEST mode).
 - [ ] Health check path: `/actuator/health`.
 - [ ] Note: free instances sleep after a period of inactivity, so the first request after a pause is slow.
 - [ ] Check `GET https://<backend>/api/products?page=0&size=2` returns products.
@@ -335,7 +333,7 @@ Use test keys only. Set secrets in the host dashboard, not in the repository. Do
 
 ## Resume bullets
 
-- Built a full-stack fashion e-commerce app with Spring Boot 3, MySQL 8, and React 19, with product search and filters, cart, checkout, orders, reviews, and email verification.
+- Built a full-stack fashion e-commerce app with Spring Boot 3, MySQL 8, and React 19, with product search and filters, cart, checkout, orders, and reviews.
 - Secured the REST API with stateless JWT authentication and USER/ADMIN roles, BCrypt passwords, DTO validation with one JSON error format, and an in-memory login rate limit.
 - Made order placement safe against overselling with an atomic stock update, enforced order status transitions with stock restore on cancel, added Razorpay test-mode signature and webhook checks, added admin-only product image upload to S3-compatible storage, and covered the rules with 55 unit and MockMvc tests.
 

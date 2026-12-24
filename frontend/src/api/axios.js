@@ -47,13 +47,12 @@ axiosInstance.interceptors.request.use(
 // so the interceptor must not bounce the user to /login.
 const isAuthRequest = (url = '') =>
   url.includes('/auth/login') ||
-  url.includes('/auth/verify-email') ||
   url.includes('/auth/resetPassword') ||
   url.includes('/users/register') ||
   url.includes('/users/byEmail');
 
 const isOnAuthPage = () =>
-  ['/login', '/register', '/forgot-password', '/email-confirmation'].some((path) =>
+  ['/login', '/register', '/forgot-password'].some((path) =>
     window.location.pathname.startsWith(path)
   );
 

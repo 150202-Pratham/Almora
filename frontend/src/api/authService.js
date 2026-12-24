@@ -50,20 +50,6 @@ const authService = {
     }
   },
 
-  // GET /api/auth/verify-email?token=
-  verifyEmail: async (token) => {
-    if (!token) throw { message: 'Verification token is missing' };
-
-    try {
-      const response = await axiosInstance.get('/auth/verify-email', {
-        params: { token },
-      });
-      return response.data;
-    } catch (error) {
-      throw toApiError(error, 'Email verification failed. The link may have expired.');
-    }
-  },
-
   // POST /api/auth/resetPassword { email }
   resetPassword: async (email) => {
     try {

@@ -72,13 +72,4 @@ public class AuthController {
                 "email", req.email()
         ));
     }
-
-    @GetMapping("/verify-email")
-    public ResponseEntity<Map<String, Object>> verifyEmail(@RequestParam String token) {
-        boolean success = userService.verifyUser(token);
-        if (!success) {
-            throw new BadRequestException("Invalid or expired token");
-        }
-        return ResponseEntity.ok(Map.of("message", "Email verified successfully"));
-    }
 }
