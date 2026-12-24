@@ -43,10 +43,12 @@ services:
         sync: false
       - key: RAZORPAY_WEBHOOK_SECRET
         sync: false
-      - key: MAIL_USERNAME
+      - key: BREVO_API_KEY
         sync: false
-      - key: MAIL_PASSWORD
+      - key: MAIL_FROM
         sync: false
+      - key: MAIL_FROM_NAME
+        value: Almora Fashion Store
       - key: REDIS_HOST
         sync: false
       - key: REDIS_PORT

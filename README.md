@@ -201,7 +201,7 @@ The backend reads `backend/.env` automatically (`spring.config.import=optional:f
 | `CORS_ALLOWED_ORIGINS` | No | `http://localhost:3000,http://localhost:5173` | Comma-separated frontend origins |
 | `FRONTEND_URL` | No | `http://localhost:3000` | Used in email links |
 | `CONTACT_EMAIL` | No | `support@almorafashion.com` | Contact inbox |
-| `MAIL_HOST` / `MAIL_PORT` / `MAIL_USERNAME` / `MAIL_PASSWORD` | No | Gmail SMTP defaults with empty user/pass | Verification and order emails |
+| `BREVO_API_KEY` / `MAIL_FROM` / `MAIL_FROM_NAME` | No | empty / empty / `Almora Fashion Store` | Brevo HTTPS API for verification and order emails. `MAIL_FROM` must be a verified sender in Brevo. Leave blank to skip emails. |
 | `STRIPE_SECRET_KEY` / `STRIPE_PUBLIC_KEY` | No | empty | Stripe test keys |
 | `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` / `RAZORPAY_WEBHOOK_SECRET` | No | empty | Razorpay TEST-mode keys and webhook secret |
 | `STORAGE_PROVIDER` | No | `s3` | `s3` or `cloudinary` |
@@ -314,7 +314,7 @@ Use test keys only. Set secrets in the host dashboard, not in the repository. Do
 - [ ] Start command: `java -jar target/AlmoraFinal-0.0.1-SNAPSHOT.jar`.
 - [ ] Set env vars: `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET` (32+ chars), `CORS_ALLOWED_ORIGINS=https://<frontend-domain>`, `FRONTEND_URL=https://<frontend-domain>`.
 - [ ] Port: the app reads `SERVER_PORT`. If the host assigns a port through `PORT`, set `SERVER_PORT` to the same value.
-- [ ] Optional: add `MAIL_*`, `STRIPE_SECRET_KEY`, and `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` / `RAZORPAY_WEBHOOK_SECRET` (TEST mode).
+- [ ] Optional: add `BREVO_API_KEY` and `MAIL_FROM` (Brevo HTTPS API; SMTP ports are blocked on free Render services), `STRIPE_SECRET_KEY`, and `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` / `RAZORPAY_WEBHOOK_SECRET` (TEST mode).
 - [ ] Health check path: `/actuator/health`.
 - [ ] Note: free instances sleep after a period of inactivity, so the first request after a pause is slow.
 - [ ] Check `GET https://<backend>/api/products?page=0&size=2` returns products.
