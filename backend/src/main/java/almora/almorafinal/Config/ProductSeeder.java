@@ -15,7 +15,10 @@ import org.springframework.stereotype.Component;
 
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -27,6 +30,7 @@ public class ProductSeeder implements CommandLineRunner {
 
     private static final int TARGET_COUNT = 500;
     private static final int CHUNK_SIZE = 50;
+    private static final int DB_CHUNK_SIZE = 100;
 
     private final ProductRepository productRepository;
     private final ObjectMapper objectMapper;
@@ -35,32 +39,52 @@ public class ProductSeeder implements CommandLineRunner {
 
     @Override
     public void run(String... args) throws Exception {
-        Set<Long> referenced = new HashSet<>(productRepository.findReferencedProductIds());
+        InputStream is = new ClassPathResource("data/products.json").getInputStream();
+        List<Map<String, Object>> data = objectMapper.readValue(is, new TypeReference<>() {});
 
-        // Clean up legacy mock products (example.com images).
-        List<Product> all = productRepository.findAll();
-        int removed = 0;
-        int fixed = 0;
-        for (Product p : all) {
-            List<String> imgs = p.getImageUrls();
-            boolean isMock = imgs != null && imgs.stream().anyMatch(u -> u != null && u.contains("example.com"));
-            if (!isMock) continue;
-
-            if (referenced.contains(p.getId())) {
-                // Keep it (orders depend on it) but fix the broken image URL.
-                List<String> newImgs = List.of(
-                        "https://picsum.photos/seed/" + p.getId() + "/400/550",
-                        "https://picsum.photos/seed/" + p.getId() + "b/400/550");
-                p.setImageUrls(new ArrayList<>(newImgs));
-                productRepository.save(p);
-                fixed++;
-            } else {
-                productRepository.delete(p);
-                removed++;
+        Map<String, List<String>> realImagesByName = new HashMap<>();
+        for (Map<String, Object> m : data) {
+            String name = str(m.get("name"));
+            List<String> imgs = castList(m.get("imageUrls"));
+            if (!name.isBlank() && !imgs.isEmpty()) {
+                realImagesByName.put(name, imgs);
             }
         }
-        if (removed > 0) log.info("Removed {} unreferenced mock products.", removed);
-        if (fixed > 0) log.info("Fixed image URLs for {} referenced mock products.", fixed);
+
+        Set<Long> referenced = new HashSet<>(productRepository.findReferencedProductIds());
+
+        // Clean up legacy mock products (example.com images) and replace dummy or missing images.
+        List<Product> all = productRepository.findAll();
+        List<Long> toDelete = new ArrayList<>();
+        Map<Long, List<String>> imageUpdates = new LinkedHashMap<>();
+        for (Product p : all) {
+            List<String> imgs = p.getImageUrls();
+            boolean isMock = imgs != null && imgs.stream().anyMatch(ProductSeeder::isDummy);
+            if (isMock && !referenced.contains(p.getId())) {
+                toDelete.add(p.getId());
+                continue;
+            }
+
+            boolean needsImageFix = imgs == null || imgs.isEmpty()
+                    || imgs.stream().anyMatch(ProductSeeder::isDummy);
+            if (!needsImageFix) continue;
+
+            String name = p.getName() == null ? "" : p.getName().trim();
+            List<String> target = realImagesByName.getOrDefault(name, List.of());
+            if (target.isEmpty() && (imgs == null || imgs.isEmpty())) continue;
+            imageUpdates.put(p.getId(), target);
+        }
+        if (!toDelete.isEmpty()) {
+            productRepository.deleteAllById(toDelete);
+            log.info("Removed {} unreferenced mock products.", toDelete.size());
+        }
+        if (!imageUpdates.isEmpty()) {
+            replaceImages(imageUpdates);
+            log.info("Updated images for {} products.", imageUpdates.size());
+        }
+        if (!toDelete.isEmpty() || !imageUpdates.isEmpty()) {
+            evictProductCache();
+        }
 
         long existing = productRepository.count();
         if (existing >= TARGET_COUNT) {
@@ -69,9 +93,6 @@ public class ProductSeeder implements CommandLineRunner {
         }
 
         int toCreate = TARGET_COUNT - (int) existing;
-        InputStream is = new ClassPathResource("data/products.json").getInputStream();
-        List<Map<String, Object>> data = objectMapper.readValue(is, new TypeReference<>() {});
-
         List<Map<String, Object>> batch = new ArrayList<>();
         for (Map<String, Object> m : data) {
             if (batch.size() >= toCreate) break;
@@ -103,6 +124,44 @@ public class ProductSeeder implements CommandLineRunner {
 
         evictProductCache();
         log.info("{} real products seeded from Myntra dataset.", batch.size());
+    }
+
+    private static boolean isDummy(String url) {
+        if (url == null) return false;
+        String v = url.toLowerCase();
+        return v.contains("picsum.photos") || v.contains("example.com");
+    }
+
+    /**
+     * Replaces the image rows of existing products in batches, so a repair over a
+     * high-latency remote database takes a few statements instead of one per product.
+     */
+    private void replaceImages(Map<Long, List<String>> updates) {
+        List<Map.Entry<Long, List<String>>> entries = new ArrayList<>(updates.entrySet());
+        for (int start = 0; start < entries.size(); start += DB_CHUNK_SIZE) {
+            List<Map.Entry<Long, List<String>>> chunk = entries.subList(start, Math.min(start + DB_CHUNK_SIZE, entries.size()));
+
+            String placeholders = String.join(",", Collections.nCopies(chunk.size(), "?"));
+            List<Object> ids = new ArrayList<>();
+            for (Map.Entry<Long, List<String>> e : chunk) ids.add(e.getKey());
+            jdbcTemplate.update("DELETE FROM product_image_urls WHERE product_id IN (" + placeholders + ")", ids.toArray());
+
+            StringBuilder imageSql = new StringBuilder("INSERT INTO product_image_urls (product_id, image_urls) VALUES ");
+            List<Object> imageArgs = new ArrayList<>();
+            boolean firstImage = true;
+            for (Map.Entry<Long, List<String>> e : chunk) {
+                for (String image : e.getValue()) {
+                    if (!firstImage) imageSql.append(',');
+                    firstImage = false;
+                    imageSql.append("(?,?)");
+                    imageArgs.add(e.getKey());
+                    imageArgs.add(image);
+                }
+            }
+            if (!imageArgs.isEmpty()) {
+                jdbcTemplate.update(imageSql.toString(), imageArgs.toArray());
+            }
+        }
     }
 
     /**
