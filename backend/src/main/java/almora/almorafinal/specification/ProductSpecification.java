@@ -15,6 +15,8 @@ public class ProductSpecification {
         return (root, query, criteriaBuilder) -> {
 
             List<Predicate> predicates = new ArrayList<>();
+            // Only active products are visible in the store.
+            predicates.add(criteriaBuilder.isTrue(root.get("active")));
             if(request.getCategory()!=null){
 
                 predicates.add(

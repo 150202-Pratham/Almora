@@ -28,7 +28,7 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class ProductSeeder implements CommandLineRunner {
 
-    private static final int TARGET_COUNT = 500;
+    private static final int TARGET_COUNT = 100;
     private static final int CHUNK_SIZE = 50;
     private static final int DB_CHUNK_SIZE = 100;
 
@@ -43,46 +43,57 @@ public class ProductSeeder implements CommandLineRunner {
         List<Map<String, Object>> data = objectMapper.readValue(is, new TypeReference<>() {});
 
         Map<String, List<String>> realImagesByName = new HashMap<>();
+        Set<String> catalogNames = new HashSet<>();
         for (Map<String, Object> m : data) {
             String name = str(m.get("name"));
+            if (name.isBlank()) continue;
+            catalogNames.add(name);
             List<String> imgs = castList(m.get("imageUrls"));
-            if (!name.isBlank() && !imgs.isEmpty()) {
-                realImagesByName.put(name, imgs);
-            }
+            if (!imgs.isEmpty()) realImagesByName.put(name, imgs);
         }
 
-        Set<Long> referenced = new HashSet<>(productRepository.findReferencedProductIds());
-
-        // Clean up legacy mock products (example.com images) and replace dummy or missing images.
+        Set<Long> referenced = referencedProductIds();
         List<Product> all = productRepository.findAll();
         List<Long> toDelete = new ArrayList<>();
+        List<Long> toDeactivate = new ArrayList<>();
         Map<Long, List<String>> imageUpdates = new LinkedHashMap<>();
+        Set<String> existingNames = new HashSet<>();
         for (Product p : all) {
+            String name = p.getName() == null ? "" : p.getName().trim();
             List<String> imgs = p.getImageUrls();
-            boolean isMock = imgs != null && imgs.stream().anyMatch(ProductSeeder::isDummy);
-            if (isMock && !referenced.contains(p.getId())) {
-                toDelete.add(p.getId());
+            if (!catalogNames.contains(name)) {
+                // Not part of the catalog anymore: remove it, or hide it when history needs it.
+                if (referenced.contains(p.getId())) {
+                    toDeactivate.add(p.getId());
+                    if (imgs != null && imgs.stream().anyMatch(ProductSeeder::isDummy)) {
+                        imageUpdates.put(p.getId(), List.of());
+                    }
+                } else {
+                    toDelete.add(p.getId());
+                }
                 continue;
             }
-
+            existingNames.add(name);
             boolean needsImageFix = imgs == null || imgs.isEmpty()
                     || imgs.stream().anyMatch(ProductSeeder::isDummy);
             if (!needsImageFix) continue;
-
-            String name = p.getName() == null ? "" : p.getName().trim();
             List<String> target = realImagesByName.getOrDefault(name, List.of());
             if (target.isEmpty() && (imgs == null || imgs.isEmpty())) continue;
             imageUpdates.put(p.getId(), target);
         }
         if (!toDelete.isEmpty()) {
-            productRepository.deleteAllById(toDelete);
-            log.info("Removed {} unreferenced mock products.", toDelete.size());
+            deleteProducts(toDelete);
+            log.info("Removed {} products outside the catalog.", toDelete.size());
+        }
+        if (!toDeactivate.isEmpty()) {
+            deactivate(toDeactivate);
+            log.info("Deactivated {} products still referenced by orders, carts or reviews.", toDeactivate.size());
         }
         if (!imageUpdates.isEmpty()) {
             replaceImages(imageUpdates);
             log.info("Updated images for {} products.", imageUpdates.size());
         }
-        if (!toDelete.isEmpty() || !imageUpdates.isEmpty()) {
+        if (!toDelete.isEmpty() || !toDeactivate.isEmpty() || !imageUpdates.isEmpty()) {
             evictProductCache();
         }
 
@@ -98,7 +109,7 @@ public class ProductSeeder implements CommandLineRunner {
             if (batch.size() >= toCreate) break;
 
             String name = str(m.get("name"));
-            if (name.isBlank()) continue;
+            if (name.isBlank() || existingNames.contains(name)) continue;
 
             String categoryStr = str(m.get("category"));
             if (!"MEN".equals(categoryStr) && !"WOMEN".equals(categoryStr)) continue;
@@ -112,6 +123,10 @@ public class ProductSeeder implements CommandLineRunner {
             if (price <= 0) continue;
 
             batch.add(m);
+        }
+        if (batch.isEmpty()) {
+            log.info("Product seed skipped. All catalog products already exist.");
+            return;
         }
 
         Long maxId = jdbcTemplate.queryForObject("SELECT COALESCE(MAX(id), 0) FROM products", Long.class);
@@ -130,6 +145,35 @@ public class ProductSeeder implements CommandLineRunner {
         if (url == null) return false;
         String v = url.toLowerCase();
         return v.contains("picsum.photos") || v.contains("example.com");
+    }
+
+    /** Product ids that orders, carts or reviews point at. Those rows must stay. */
+    private Set<Long> referencedProductIds() {
+        Set<Long> ids = new HashSet<>(productRepository.findReferencedProductIds());
+        ids.addAll(jdbcTemplate.queryForList(
+                "SELECT DISTINCT product_id FROM cart_items WHERE product_id IS NOT NULL", Long.class));
+        ids.addAll(jdbcTemplate.queryForList(
+                "SELECT DISTINCT product_id FROM reviews WHERE product_id IS NOT NULL", Long.class));
+        return ids;
+    }
+
+    private void deleteProducts(List<Long> ids) {
+        for (int start = 0; start < ids.size(); start += DB_CHUNK_SIZE) {
+            List<Long> chunk = ids.subList(start, Math.min(start + DB_CHUNK_SIZE, ids.size()));
+            String placeholders = String.join(",", Collections.nCopies(chunk.size(), "?"));
+            Object[] args = chunk.toArray();
+            jdbcTemplate.update("DELETE FROM product_image_urls WHERE product_id IN (" + placeholders + ")", args);
+            jdbcTemplate.update("DELETE FROM product_sizes WHERE product_id IN (" + placeholders + ")", args);
+            jdbcTemplate.update("DELETE FROM products WHERE id IN (" + placeholders + ")", args);
+        }
+    }
+
+    private void deactivate(List<Long> ids) {
+        for (int start = 0; start < ids.size(); start += DB_CHUNK_SIZE) {
+            List<Long> chunk = ids.subList(start, Math.min(start + DB_CHUNK_SIZE, ids.size()));
+            String placeholders = String.join(",", Collections.nCopies(chunk.size(), "?"));
+            jdbcTemplate.update("UPDATE products SET active = false WHERE id IN (" + placeholders + ")", chunk.toArray());
+        }
     }
 
     /**
